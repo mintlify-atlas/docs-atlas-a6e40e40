@@ -1,0 +1,76 @@
+---
+title: "Learning roadmap"
+description: "The full 7-day curriculum schedule and 10-project plan through May 2026"
+---
+
+This track is structured in two phases: seven days of theory and practice questions covering core C concepts, followed by ten progressive projects that apply those concepts to real reverse engineering tasks. By the end, you'll have built tools that mirror real-world RE utilities.
+
+<Note>
+  This track connects directly to real RE tools you'll use in practice: `gdb` for runtime debugging, `objdump` for disassembly, `readelf` for ELF inspection, `ltrace` for library call tracing, and `strace` for system call tracing. Each concept you learn maps to something these tools expose.
+</Note>
+
+## 7-day theory curriculum
+
+Work through one day per session, completing 5 theory questions and 5 practical coding questions for each topic.
+
+| Day | Topic | Key concepts |
+|-----|-------|-------------|
+| Day 1 | Hello World & GCC | Compilation pipeline, ELF basics, `gcc` flags, `file` and `size` commands |
+| Day 2 | Data types & `sizeof` | Primitive types, sizes in memory, `sizeof()` operator, type representations |
+| Day 3 | Bitwise operators | AND, OR, XOR, NOT, left/right shifts, bit masking, flag systems |
+| Day 4 | Pointers | Pointer declaration, dereferencing, address-of operator, pointer arithmetic |
+| Day 5 | Double pointers & arrays | Pointer-to-pointer, array-pointer equivalence, multi-dimensional arrays |
+| Day 6 | Strings & buffer overflow | String storage, `strlen`/`strcpy` dangers, `fgets`, stack buffer overflows |
+| Day 7 | Functions | Stack frames, call/return mechanics, function pointers, recursion |
+
+## Project schedule
+
+After completing the seven days of questions, you move into 10 hands-on projects across three difficulty tiers, scheduled through May 15, 2026.
+
+### Beginner projects — April 8–12
+
+Two days per project. These projects build core skills: binary arithmetic, bitwise logic, and memory layout inspection.
+
+| Project | Deadline |
+|---------|----------|
+| 1. Binary Converter Tool | April 8 |
+| 2. Bitwise Flag System | April 10 |
+| 3. Data Type Inspector | April 12 |
+
+### Intermediate projects — April 13–22
+
+Three to four days per project. These projects introduce string parsing, encryption, and process memory.
+
+| Project | Deadline |
+|---------|----------|
+| 4. Custom `strings` command | April 15 |
+| 5. XOR Encryptor/Decryptor | April 18 |
+| 6. Simple Memory Scanner | April 22 |
+
+### Advanced projects — April 23–May 15
+
+Five to six days per project. These projects work directly with binary formats, machine code, and exploitation techniques.
+
+| Project | Deadline |
+|---------|----------|
+| 7. ELF Header Parser | April 27 |
+| 8. Simple Disassembler (x86) | May 3 |
+| 9. Password Crackme Series | May 9 |
+| 10. Function Call Tracer | May 15 |
+
+## Project tiers
+
+<CardGroup cols={2}>
+  <Card title="Beginner projects" icon="seedling" href="/projects/binary-converter">
+    Start with a Binary Converter, Bitwise Flag System, and Data Type Inspector. You'll work with bits, bytes, and memory sizes before touching anything complex.
+  </Card>
+  <Card title="Intermediate projects" icon="wrench" href="/projects/strings-command">
+    Build a custom `strings` command, an XOR encryptor, and a memory scanner. These mirror utilities you'll use when analyzing real binaries.
+  </Card>
+  <Card title="Advanced projects" icon="shield-halved" href="/projects/elf-header-parser">
+    Parse ELF headers, write a basic x86 disassembler, crack a password challenge series, and trace function calls. This is where C meets real reverse engineering.
+  </Card>
+  <Card title="Full schedule" icon="calendar" href="/roadmap">
+    All 10 projects complete by **May 15, 2026**. Each project builds directly on the C concepts from the 7-day curriculum.
+  </Card>
+</CardGroup>

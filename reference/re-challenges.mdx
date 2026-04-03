@@ -1,0 +1,364 @@
+---
+title: "Bonus RE Challenges"
+description: "Cross-day reverse engineering challenges using gdb, objdump, strings, ltrace, and strace"
+---
+
+These five challenges pull together everything from Days 1–7. Each one requires you to use real RE tools on compiled binaries — not just read source code. Work through them in order; later challenges assume you are comfortable with the earlier ones.
+
+<Note>
+  Compile all programs with the flags shown in each challenge. The presence or absence of `-g` (debug symbols) significantly changes what tools can tell you.
+</Note>
+
+---
+
+## Challenge 1 — gdb walkthrough
+
+Write a program, compile it with `-g`, and step through it in gdb. The goal is to get comfortable with the interactive debugger before you need it for a real problem.
+
+<Steps>
+  <Step title="Write a simple program with variables">
+    ```c
+    // debug_me.c
+    #include <stdio.h>
+
+    int add(int a, int b)
+    {
+        int result = a + b;
+        return result;
+    }
+
+    int main()
+    {
+        int x = 10;
+        int y = 20;
+        int z = add(x, y);
+        printf("Result: %d\n", z);
+        return 0;
+    }
+    ```
+  </Step>
+
+  <Step title="Compile with debug symbols">
+    ```bash
+    gcc -Wall -Wextra -g -o debug_me debug_me.c
+    ```
+
+    The `-g` flag embeds source-level debug information. Without it, gdb can still disassemble but cannot show you variable names or line numbers.
+  </Step>
+
+  <Step title="Start gdb and set a breakpoint">
+    ```bash
+    gdb ./debug_me
+    ```
+
+    Inside gdb:
+    ```
+    (gdb) break main
+    Breakpoint 1 at 0x401142: file debug_me.c, line 12.
+
+    (gdb) break add
+    Breakpoint 2 at 0x401126: file debug_me.c, line 5.
+    ```
+
+    You can also break on a specific address: `break *0x401142`
+  </Step>
+
+  <Step title="Run the program">
+    ```
+    (gdb) run
+    Starting program: ./debug_me
+
+    Breakpoint 1, main () at debug_me.c:12
+    12          int x = 10;
+    ```
+
+    Execution pauses at the first line of `main`.
+  </Step>
+
+  <Step title="Step through and inspect variables">
+    ```
+    (gdb) next
+    13          int y = 20;
+
+    (gdb) next
+    14          int z = add(x, y);
+
+    (gdb) print x
+    $1 = 10
+
+    (gdb) print y
+    $2 = 20
+
+    (gdb) step
+    add (a=10, b=20) at debug_me.c:5
+    5           int result = a + b;
+
+    (gdb) print a
+    $3 = 10
+
+    (gdb) next
+    6           return result;
+
+    (gdb) print result
+    $4 = 30
+    ```
+  </Step>
+
+  <Step title="Examine memory and registers">
+    ```
+    (gdb) info registers
+    rax            0x1e     30
+    rbx            0x0      0
+    ...
+    rsp            0x7fffe1234560   0x7fffe1234560
+    rbp            0x7fffe1234580   0x7fffe1234580
+
+    # Examine 16 bytes on the stack in hex
+    (gdb) x/16xb $rsp
+
+    # Disassemble the current function
+    (gdb) disassemble
+    ```
+  </Step>
+
+  <Step title="Continue and quit">
+    ```
+    (gdb) continue
+    Continuing.
+    Result: 30
+
+    [Inferior 1 (process 12345) exited normally]
+
+    (gdb) quit
+    ```
+  </Step>
+</Steps>
+
+<Tip>
+  Use `layout src` in gdb to open the TUI (text user interface) — it shows source code and the current execution point side by side with the gdb prompt. Press `Ctrl-X A` to toggle it.
+</Tip>
+
+---
+
+## Challenge 2 — XOR cipher reverse engineering
+
+Write a simple XOR cipher, compile it **without** `-g`, and recover the key using only `objdump -d` and `strings`. This simulates what you do when you have a binary but no source.
+
+Write and compile the cipher:
+
+```c
+// cipher.c
+#include <stdio.h>
+#include <string.h>
+
+int main()
+{
+    char msg[] = "Hello, RE!";
+    unsigned char key = 0x5A;
+    int len = strlen(msg);
+
+    for (int i = 0; i < len; i++) {
+        msg[i] ^= key;
+    }
+
+    printf("Encrypted bytes: ");
+    for (int i = 0; i < len; i++) {
+        printf("%02x ", (unsigned char)msg[i]);
+    }
+    printf("\n");
+
+    return 0;
+}
+```
+
+```bash
+# Compile WITHOUT debug symbols (simulating a real target binary)
+gcc -Wall -O0 -o cipher cipher.c
+```
+
+Now analyze the binary without source:
+
+```bash
+# Step 1: Look for ASCII strings
+strings ./cipher
+```
+
+`strings` prints sequences of 4+ printable ASCII characters. You may find the original plaintext `"Hello, RE!"` in the `.rodata` section before the XOR loop processes it — or you may find the format string `"Encrypted bytes: "`.
+
+```bash
+# Step 2: Disassemble and find the XOR loop
+objdump -d -M intel ./cipher
+```
+
+Look for a `xor` instruction operating on a byte register:
+```
+  401160:  xor    BYTE PTR [rax], 0x5a
+```
+
+The immediate value `0x5a` is your key. No source code needed.
+
+<Tip>
+  Even without `-g`, `strings` finds string literals stored in `.rodata`. The key insight: compilers store string literals at compile time, before any runtime XOR happens. If the cipher processes the string at runtime, `strings` sees the unencrypted original.
+</Tip>
+
+---
+
+## Challenge 3 — Hidden password crackme
+
+Write a program that checks a password, then give the compiled binary (not the source) to a friend and see if they can crack it using `strings`, `ltrace`, or `gdb`.
+
+```c
+// crackme.c
+#include <stdio.h>
+#include <string.h>
+
+int main()
+{
+    char input[64];
+
+    printf("Enter password: ");
+    fgets(input, sizeof(input), stdin);
+
+    // remove newline
+    size_t len = strlen(input);
+    if (len > 0 && input[len-1] == '\n')
+        input[len-1] = '\0';
+
+    if (strcmp(input, "s3cr3t_k3y") == 0) {
+        printf("Access granted!\n");
+    } else {
+        printf("Wrong password.\n");
+    }
+
+    return 0;
+}
+```
+
+```bash
+gcc -Wall -O0 -o crackme crackme.c
+# Give ./crackme to someone — not crackme.c
+```
+
+Three ways to crack it:
+
+```bash
+# Method 1: strings — finds the password in .rodata
+strings ./crackme
+
+# Method 2: ltrace — intercepts strcmp and shows both arguments
+ltrace ./crackme
+# Enter password: anything
+# strcmp("anything", "s3cr3t_k3y") = -1    ← password is right there
+
+# Method 3: gdb — set breakpoint on strcmp, inspect arguments
+gdb ./crackme
+(gdb) break strcmp
+(gdb) run
+(gdb) info registers rdi rsi   # on x86-64, args are in rdi and rsi
+(gdb) x/s $rdi                 # print string at rdi
+(gdb) x/s $rsi                 # print string at rsi (your password)
+```
+
+<Tip>
+  `ltrace` is the fastest crackme solver for binaries that use `strcmp` — it intercepts the library call and prints both the user's input and the expected password before the comparison happens. This is why real password checks in security software use constant-time comparison functions instead of `strcmp`.
+</Tip>
+
+---
+
+## Challenge 4 — readelf ELF header
+
+Compile any program from your day exercises and examine its ELF header with `readelf -h`.
+
+```bash
+gcc -Wall -g -o hello hello.c
+readelf -h ./hello
+```
+
+Expected output:
+
+```
+ELF Header:
+  Magic:   7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+  Class:                             ELF64
+  Data:                              2's complement, little endian
+  Version:                           1 (current)
+  OS/ABI:                            UNIX - System V
+  ABI Version:                       0
+  Type:                              DYN (Position-Independent Executable file)
+  Machine:                           Advanced Micro Devices X86-64
+  Version:                           0x1
+  Entry point address:               0x1060
+  Start of program headers:          64 (bytes into file)
+  Start of section headers:          13920 (bytes into file)
+  Flags:                             0x0
+  Size of this header:               64 (bytes)
+  Number of program headers:         13
+  Number of section headers:         36
+  Section header string table index: 35
+```
+
+Key fields to understand:
+
+| Field | What it means |
+|---|---|
+| **Magic** | `7f 45 4c 46` = `\x7fELF` — the ELF magic bytes. Every ELF binary starts with these 4 bytes. |
+| **Class** | ELF64 = 64-bit binary |
+| **Data** | Little endian — bytes are stored LSB first (x86 convention) |
+| **Type** | `DYN` = position-independent executable (PIE); `EXEC` = fixed-address executable |
+| **Entry point address** | The first virtual address the kernel jumps to after loading the binary (usually `_start`, not `main`) |
+
+<Note>
+  The entry point is `_start` (the CRT startup code), not `main`. `_start` sets up the C runtime environment and then calls `main`. In gdb, `break main` works because gdb resolves the symbol. In a stripped binary, you set a breakpoint at the entry point address shown here.
+</Note>
+
+---
+
+## Challenge 5 — strace printf
+
+Compile a hello world program and trace its system calls with `strace`. Discover what `printf("hello\n")` actually does at the kernel level.
+
+```c
+// hello.c
+#include <stdio.h>
+int main() {
+    printf("hello\n");
+    return 0;
+}
+```
+
+```bash
+gcc -Wall -o hello hello.c
+strace ./hello
+```
+
+Expected output (trimmed):
+
+```
+execve("./hello", ["./hello"], 0x7fff... /* 20 vars */) = 0
+brk(NULL)                               = 0x55a3...
+mmap(NULL, 8192, PROT_READ|PROT_WRITE, ...) = 0x7f...
+openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
+openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libc.so.6", ...) = 3
+...
+write(1, "hello\n", 6)                  = 6
+exit_group(0)                           = ?
++++ exited with 0 +++
+```
+
+The key line is:
+```
+write(1, "hello\n", 6) = 6
+```
+
+`printf("hello\n")` ultimately calls the `write` system call with:
+- File descriptor `1` (stdout)
+- The string `"hello\n"`
+- Length `6`
+
+<Tip>
+  Filter to just the `write` calls to reduce noise: `strace -e write ./hello`. This is useful when tracing a large binary — you can filter to specific syscalls like `open`, `read`, `connect`, or `execve` to understand what a program does without reading source or assembly.
+</Tip>
+
+<Note>
+  Between `execve` and `write`, you see the dynamic linker loading `libc.so.6`. This is why `strace` output starts with many `openat` and `mmap` calls even for a tiny program. A statically linked binary (`gcc -static`) skips all of that and goes straight to `write`.
+</Note>

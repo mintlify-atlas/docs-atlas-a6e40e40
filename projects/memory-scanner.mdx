@@ -1,0 +1,246 @@
+---
+title: 'Project 6: Simple Memory Scanner'
+description: 'Read /proc/pid/maps and /proc/pid/mem to find and modify variable values in a live process — like scanmem/GameConqueror'
+keywords: ['memory scanner', 'proc', 'scanmem', 'GameConqueror', 'process memory', 'Linux', 'file I/O', 'C programming', 'reverse engineering']
+---
+
+## Overview
+
+Tools like `scanmem` and GameConqueror let you find variables in a live process and change their values — that is how game cheats work, and it is also how memory forensics tools work. In this project you build a two-program system that does the same thing using the Linux `/proc` filesystem.
+
+You write a **target** program that holds a secret integer and keeps running. Then you write a **scanner** program that reads `/proc/<pid>/maps` to find the process's memory regions, opens `/proc/<pid>/mem` to read raw memory, and searches for the integer value.
+
+<Warning>
+This project is **Linux only**. It requires the `/proc` filesystem, which does not exist on macOS or Windows. You must also run the scanner as the same user as the target process (or as root) — otherwise the kernel will deny access to `/proc/<pid>/mem` with `EPERM`.
+</Warning>
+
+<CardGroup cols={2}>
+  <Card title="Skills practised" icon="code">
+    Pointers, file I/O (`fopen`/`fread`/`fseek`), hex, data types, `/proc` filesystem — Days 4–7
+  </Card>
+  <Card title="What you produce" icon="terminal">
+    Two binaries: a target that holds a secret value, and a scanner that finds it in memory by PID
+  </Card>
+</CardGroup>
+
+---
+
+## How /proc works
+
+Linux exposes every process's internals as virtual files under `/proc/<pid>/`:
+
+| File | Contents |
+|------|----------|
+| `/proc/<pid>/maps` | Text listing of every memory region: address range, permissions, backing file |
+| `/proc/<pid>/mem` | Raw binary view of the process's virtual address space — seekable and readable |
+| `/proc/<pid>/status` | Human-readable process info including name and state |
+
+Reading `/proc/<pid>/maps` gives you the address ranges. Seeking to those offsets in `/proc/<pid>/mem` gives you the actual bytes at those addresses.
+
+---
+
+## Part 1: the target program
+
+The target holds an `int` called `secret`, prints its own PID and the variable's address, then loops forever so the scanner has time to find it.
+
+```c
+#include <stdio.h>
+#include <unistd.h>
+
+int main() {
+    int secret = 12345;
+    printf("PID: %d\n", getpid());
+    printf("Secret address: %p\n", (void *)&secret);
+    printf("Secret value: %d\n", secret);
+    while (1) { sleep(1); } // keep running
+    return 0;
+}
+```
+
+Compile and run it in one terminal:
+
+```bash
+gcc -Wall -Wextra -g target.c -o target
+./target
+```
+
+You will see something like:
+
+```
+PID: 48271
+Secret address: 0x7ffe3a1b4c3c
+Secret value: 12345
+```
+
+Leave it running. Open a second terminal for the scanner.
+
+---
+
+## Part 2: the scanner program
+
+The scanner takes the target's PID as a command-line argument, reads `/proc/<pid>/maps` to list all readable memory regions, then opens `/proc/<pid>/mem` and scans each region for the integer value `12345`.
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <string.h>
+
+#define TARGET_VALUE 12345
+
+void scan_maps(int pid) {
+    char maps_path[64];
+    char mem_path[64];
+
+    snprintf(maps_path, sizeof(maps_path), "/proc/%d/maps", pid);
+    snprintf(mem_path,  sizeof(mem_path),  "/proc/%d/mem",  pid);
+
+    FILE *maps = fopen(maps_path, "r");
+    if (!maps) { perror("fopen maps"); return; }
+
+    int mem_fd_int;
+    FILE *mem = fopen(mem_path, "rb");
+    if (!mem) { perror("fopen mem"); fclose(maps); return; }
+
+    char line[256];
+    while (fgets(line, sizeof(line), maps)) {
+        unsigned long start, end;
+        char perms[5];
+
+        /* parse: start_addr-end_addr perms ... */
+        if (sscanf(line, "%lx-%lx %4s", &start, &end, perms) != 3)
+            continue;
+
+        /* only scan readable, non-special regions */
+        if (perms[0] != 'r')
+            continue;
+        if (strstr(line, "vvar") || strstr(line, "vdso") || strstr(line, "vsyscall"))
+            continue;
+
+        unsigned long size = end - start;
+        unsigned char *buf = malloc(size);
+        if (!buf) continue;
+
+        /* seek to the start address in /proc/pid/mem */
+        if (fseek(mem, (long)start, SEEK_SET) != 0) {
+            free(buf);
+            continue;
+        }
+
+        size_t nread = fread(buf, 1, size, mem);
+
+        /* scan for TARGET_VALUE as a 4-byte int */
+        for (size_t i = 0; i + sizeof(int) <= nread; i++) {
+            int val;
+            memcpy(&val, buf + i, sizeof(int));
+            if (val == TARGET_VALUE) {
+                printf("Found %d at address 0x%lx\n", TARGET_VALUE, start + i);
+            }
+        }
+
+        free(buf);
+    }
+
+    fclose(mem);
+    fclose(maps);
+}
+
+int main(int argc, char *argv[]) {
+    if (argc < 2) {
+        fprintf(stderr, "Usage: %s <pid>\n", argv[0]);
+        return 1;
+    }
+    int pid = atoi(argv[1]);
+    scan_maps(pid);
+    return 0;
+}
+```
+
+<Note>
+`fseek` uses a `long` offset. On 64-bit Linux, stack addresses are typically above `0x7fff00000000` — larger than `LONG_MAX` on some systems. If `fseek` fails for high addresses, use `fseeko` with an `off_t` offset instead, or open `/proc/<pid>/mem` with `open(2)` and use `lseek64`.
+</Note>
+
+---
+
+## Build and run
+
+<Steps>
+  <Step title="Compile both programs">
+    ```bash
+    gcc -Wall -Wextra -g target.c  -o target
+    gcc -Wall -Wextra -g scanner.c -o scanner
+    ```
+  </Step>
+
+  <Step title="Start the target in one terminal">
+    ```bash
+    ./target
+    ```
+
+    Note the PID printed on the first line.
+  </Step>
+
+  <Step title="Run the scanner in a second terminal">
+    ```bash
+    ./scanner <pid>
+    ```
+
+    For example:
+
+    ```bash
+    ./scanner 48271
+    ```
+
+    You will see lines like:
+
+    ```
+    Found 12345 at address 0x7ffe3a1b4c3c
+    Found 12345 at address 0x562f1a3b0020
+    ```
+
+    The first address should match the one the target printed. Other matches are coincidental occurrences of the same 4-byte pattern in other regions (libraries, stack canaries, etc.).
+  </Step>
+
+  <Step title="Verify with the target's own output">
+    Compare the scanner's first result with the address the target printed. They should match.
+
+    ```bash
+    # target printed:
+    Secret address: 0x7ffe3a1b4c3c
+
+    # scanner found:
+    Found 12345 at address 0x7ffe3a1b4c3c  ✓
+    ```
+  </Step>
+
+  <Step title="Stop the target">
+    Press `Ctrl+C` in the target terminal when you are done.
+  </Step>
+</Steps>
+
+---
+
+## RE connection
+
+This is the exact mechanism that `scanmem`, GameConqueror, and memory forensics tools use:
+
+1. Read `/proc/<pid>/maps` to enumerate valid memory regions
+2. Open `/proc/<pid>/mem` and seek to each region
+3. Scan for byte patterns that match what you are looking for (an integer value, a string, a struct signature)
+
+In malware analysis, the same technique lets you dump decrypted payloads from a running process — the malware decrypts itself in memory, and you read the cleartext out of `/proc/<pid>/mem` before it exits.
+
+---
+
+## Bonus challenges
+
+| Challenge | What to build |
+|-----------|---------------|
+| Search by value from `argv` | `./scanner <pid> 12345` instead of hardcoded constant |
+| Write back through `/proc/pid/mem` | Open `mem` for writing (`"r+b"`) and `fwrite` a new value — change `secret` while the target is running |
+| Filter to heap only | Only scan regions where the maps line shows `[heap]` |
+| Print the surrounding bytes | When you find a match, print 16 bytes before and after with `xxd`-style formatting |
+
+<Tip>
+To write a value back into the target process, open `/proc/<pid>/mem` in `"r+b"` mode, seek to the address, and call `fwrite`. You will see the target's next `printf` print the new value — you have modified a live process's memory without attaching a debugger.
+</Tip>

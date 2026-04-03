@@ -1,0 +1,214 @@
+---
+title: 'Project 3: Data Type Inspector'
+description: 'Inspect how int, float, double, and pointers are stored in memory byte by byte using unsigned char*'
+keywords: ['memory', 'hex dump', 'data types', 'endianness', 'IEEE 754', 'xxd', 'C programming', 'reverse engineering']
+---
+
+## Overview
+
+In this project you write a tool that prints the raw bytes of any C value in hexadecimal — exactly the way `xxd` works internally. You cast any pointer to `unsigned char *` and walk through every byte, revealing how `int`, `float`, `double`, and pointer types are laid out in memory.
+
+<CardGroup cols={2}>
+  <Card title="Skills practised" icon="code">
+    `void *`, `unsigned char *` casting, `sizeof`, pointer arithmetic, `printf` with `%02x`
+  </Card>
+  <Card title="What you produce" icon="terminal">
+    A reusable `inspect_bytes` function that hex-dumps any value, applied to four different types
+  </Card>
+</CardGroup>
+
+---
+
+## Key technique: casting to `unsigned char *`
+
+A `void *` can point to anything. When you cast it to `unsigned char *`, you get a pointer to individual bytes — because `unsigned char` is guaranteed to be exactly 1 byte on every platform. Walking this pointer for `sizeof(type)` steps gives you the raw memory representation of any value:
+
+```c
+void inspect_bytes(void *ptr, size_t size, const char *label) {
+    unsigned char *bytes = (unsigned char *)ptr;
+    printf("%s (%zu bytes): ", label, size);
+    for (size_t i = 0; i < size; i++) {
+        printf("%02x ", bytes[i]);
+    }
+    printf("\n");
+}
+```
+
+`%02x` prints each byte as exactly two lowercase hex digits, zero-padded. This matches the output of `xxd`.
+
+---
+
+## Build the project
+
+<Steps>
+  <Step title="Create the source file">
+    Create `data_inspector.c` with the `inspect_bytes` function above and the necessary includes:
+
+    ```c
+    #include <stdio.h>
+    #include <stddef.h>
+
+    void inspect_bytes(void *ptr, size_t size, const char *label) {
+        unsigned char *bytes = (unsigned char *)ptr;
+        printf("%s (%zu bytes): ", label, size);
+        for (size_t i = 0; i < size; i++) {
+            printf("%02x ", bytes[i]);
+        }
+        printf("\n");
+    }
+    ```
+  </Step>
+
+  <Step title="Call it for each type in main">
+    Declare one variable of each type, then pass its address to `inspect_bytes`:
+
+    ```c
+    int main(void) {
+        int    i = 42;
+        float  f = 3.14f;
+        double d = 3.14;
+        void  *p = &i;
+
+        inspect_bytes(&i, sizeof(i), "int    42      ");
+        inspect_bytes(&f, sizeof(f), "float  3.14    ");
+        inspect_bytes(&d, sizeof(d), "double 3.14    ");
+        inspect_bytes(&p, sizeof(p), "pointer &i     ");
+
+        return 0;
+    }
+    ```
+
+    Notice that `&i` produces an `int *`, which implicitly converts to `void *` when passed to `inspect_bytes`.
+  </Step>
+
+  <Step title="Compile with warnings enabled">
+    ```bash
+    gcc -Wall -Wextra -g data_inspector.c -o data_inspector
+    ```
+  </Step>
+
+  <Step title="Run and read the output">
+    ```bash
+    ./data_inspector
+    ```
+
+    Expected output on a little-endian x86-64 system:
+
+    ```
+    int    42       (4 bytes): 2a 00 00 00
+    float  3.14     (4 bytes): c3 f5 48 40
+    double 3.14     (8 bytes): 1f 85 eb 51 b8 1e 09 40
+    pointer &i      (8 bytes): <address — changes each run>
+    ```
+  </Step>
+
+  <Step title="Verify with xxd">
+    Write the raw bytes of a single `int` to a file, then compare your output with `xxd`:
+
+    ```bash
+    # write the 4 bytes of int 42 to a file
+    printf '\x2a\x00\x00\x00' > int42.bin
+    xxd int42.bin
+    ```
+
+    Output:
+    ```
+    00000000: 2a00 0000                                *...
+    ```
+
+    Your inspector prints the same bytes — it is doing exactly what `xxd` does.
+  </Step>
+</Steps>
+
+---
+
+## Expected output (little-endian x86-64)
+
+| Variable | Type | Size | Hex bytes |
+|----------|------|------|-----------|
+| `42` | `int` | 4 bytes | `2a 00 00 00` |
+| `3.14f` | `float` | 4 bytes | `c3 f5 48 40` |
+| `3.14` | `double` | 8 bytes | `1f 85 eb 51 b8 1e 09 40` |
+| `&i` | `void *` | 8 bytes | (stack address — varies) |
+
+---
+
+<Info>
+**Why do the bytes appear reversed?**
+
+x86-64 is a *little-endian* architecture: the least significant byte of a multi-byte value is stored at the lowest memory address. For `int 42` (`0x0000002A`), the byte `2a` (decimal 42) comes first, followed by three zero bytes.
+
+This is why `2a 00 00 00` and not `00 00 00 2a`.
+
+Big-endian architectures (SPARC, network byte order) store bytes in the opposite order. When you analyse network traffic or cross-platform binary formats in reverse engineering, endianness is one of the first things you check.
+</Info>
+
+---
+
+## Understanding the float bytes
+
+The value `3.14f` stored as `c3 f5 48 40` follows the **IEEE 754 single-precision** format. Reassemble the bytes in little-endian order (most significant byte last): `40 48 f5 c3`.
+
+Convert to binary:
+
+```
+0 10000000 10010001111010111000011
+│ │        │
+│ │        └── mantissa (23 bits): fractional part
+│ └─────────── exponent (8 bits): 128 → actual exponent = 128 - 127 = 1
+└───────────── sign bit: 0 (positive)
+```
+
+Value = `(-1)^0 × 1.mantissa × 2^1` = approximately `3.14`.
+
+<Tip>
+**Bonus: make it generic with a macro**
+
+You can print any expression without declaring a variable first by using a compound literal:
+
+```c
+#define INSPECT(val) \
+    inspect_bytes(&(typeof(val)){val}, sizeof(val), #val)
+
+/* usage */
+INSPECT(42);
+INSPECT(3.14f);
+INSPECT(3.14);
+```
+
+`typeof` is a GCC extension. `#val` stringifies the expression. This gives you a compact one-liner for any value.
+
+To see the IEEE 754 float layout explicitly, print the bits by adapting the `print_binary` function from Project 1 and passing it the `uint32_t` reinterpretation of your float bytes.
+</Tip>
+
+---
+
+## Full implementation
+
+```c
+#include <stdio.h>
+#include <stddef.h>
+
+void inspect_bytes(void *ptr, size_t size, const char *label) {
+    unsigned char *bytes = (unsigned char *)ptr;
+    printf("%s (%zu bytes): ", label, size);
+    for (size_t i = 0; i < size; i++) {
+        printf("%02x ", bytes[i]);
+    }
+    printf("\n");
+}
+
+int main(void) {
+    int    i = 42;
+    float  f = 3.14f;
+    double d = 3.14;
+    void  *p = &i;
+
+    inspect_bytes(&i, sizeof(i), "int    42      ");
+    inspect_bytes(&f, sizeof(f), "float  3.14    ");
+    inspect_bytes(&d, sizeof(d), "double 3.14    ");
+    inspect_bytes(&p, sizeof(p), "pointer &i     ");
+
+    return 0;
+}
+```

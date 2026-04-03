@@ -1,0 +1,208 @@
+---
+title: "Reverse Engineering Tools"
+description: "Essential tools for binary analysis: gdb, objdump, readelf, strings, ltrace, strace, and xxd"
+---
+
+A quick reference for every tool used in this curriculum. Each tool reveals a different layer of a compiled binary.
+
+<AccordionGroup>
+
+<Accordion title="gdb — GNU Debugger">
+
+Interactive debugger. Set breakpoints, step through code, and inspect memory and registers at runtime.
+
+```bash
+gdb ./binary
+```
+
+**Core commands:**
+
+| Command | Short | Description |
+|---------|-------|-------------|
+| `break main` | `b main` | Set breakpoint at function |
+| `break *0x401000` | `b *0x401000` | Set breakpoint at address |
+| `run` | `r` | Start the program |
+| `next` | `n` | Step over (don't enter calls) |
+| `step` | `s` | Step into function calls |
+| `continue` | `c` | Continue until next breakpoint |
+| `print x` | `p x` | Print variable value |
+| `info registers` | `i r` | Show all CPU registers |
+| `disassemble main` | `disas main` | Disassemble a function |
+| `quit` | `q` | Exit gdb |
+
+**Inspect memory:**
+
+```bash
+x/16xb $rsp        # 16 bytes in hex from stack pointer
+x/4wx &variable    # 4 words (4 bytes each) at variable address
+x/s 0x402000       # Read as null-terminated string
+```
+
+<Tip>
+Compile with `gcc -g` to get source-level debugging — gdb will show you the C line alongside the assembly.
+</Tip>
+
+</Accordion>
+
+<Accordion title="objdump — Disassembler">
+
+Disassemble compiled binaries to x86 assembly. Shows you exactly what the CPU executes.
+
+```bash
+objdump -d binary                  # Disassemble executable sections
+objdump -d -M intel binary         # Intel syntax (easier to read)
+objdump -t binary                  # Print symbol table (function names)
+objdump -s -j .rodata binary       # Dump read-only data section (strings)
+objdump -d -j .text binary         # Disassemble only .text section
+```
+
+**Sample output:**
+
+```
+0000000000401136 <main>:
+  401136:       55                      push   %rbp
+  401137:       48 89 e5                mov    %rsp,%rbp
+  40113a:       bf 00 20 40 00          mov    $0x402000,%edi
+  40113f:       e8 dc fe ff ff          call   401020 <puts@plt>
+  401144:       b8 00 00 00 00          mov    $0x0,%eax
+  401149:       5d                      pop    %rbp
+  40114a:       c3                      ret
+```
+
+<Tip>
+Use `-M intel` to get Intel syntax — `mov rsp, rbp` instead of AT&T's `mov %rsp, %rbp`. Most RE resources use Intel syntax.
+</Tip>
+
+</Accordion>
+
+<Accordion title="readelf — ELF Inspector">
+
+Read ELF file structure without executing it. Shows headers, sections, and segments.
+
+```bash
+readelf -h binary      # ELF header: entry point, architecture, section count
+readelf -S binary      # All section headers (names, addresses, sizes)
+readelf -l binary      # Program headers (loadable segments)
+readelf -d binary      # Dynamic section (shared library dependencies)
+readelf -s binary      # Symbol table (function and variable names)
+```
+
+**Key fields from `readelf -h`:**
+
+| Field | Meaning |
+|-------|---------|
+| Entry point address | Where execution starts (`_start`, not `main`) |
+| Number of section headers | How many sections (`.text`, `.data`, etc.) |
+| Machine | `Advanced Micro Devices X86-64` = x86-64 |
+| Type | `DYN` = PIE executable, `EXEC` = fixed address |
+
+</Accordion>
+
+<Accordion title="strings — String Extractor">
+
+Extract printable ASCII sequences from any file. The fastest first step in RE.
+
+```bash
+strings binary             # Extract strings >= 4 chars (default)
+strings -n 6 binary        # Minimum length 6 characters
+strings -a binary          # Scan entire file (not just initialized sections)
+strings binary | grep -i pass   # Filter for password-related strings
+```
+
+<Note>
+Level 1 of the [Password Crackme](/projects/password-crackme) project is cracked entirely with `strings`. Hardcoded passwords appear as plaintext in the binary.
+</Note>
+
+</Accordion>
+
+<Accordion title="ltrace — Library Call Tracer">
+
+Trace calls to shared library functions. Intercepts `strcmp`, `malloc`, `printf`, and other libc calls — with their arguments.
+
+```bash
+ltrace ./binary                    # Trace all library calls
+ltrace -e strcmp ./binary          # Filter: only strcmp calls
+ltrace -e malloc+free ./binary     # Filter: memory allocation
+```
+
+**Sample output for a crackme:**
+
+```
+strcmp("wrongpassword", "s3cr3t")  = -1
+```
+
+<Tip>
+`ltrace` is your best friend for crackmes that use `strcmp` — you see both the input and the expected password side by side.
+</Tip>
+
+</Accordion>
+
+<Accordion title="strace — System Call Tracer">
+
+Trace system calls made by a program. Shows what happens at the kernel boundary.
+
+```bash
+strace ./binary                    # Trace all syscalls
+strace -e write ./binary           # Filter: only write() calls
+strace -e openat,read ./binary     # Filter: file open and read
+strace -o trace.log ./binary       # Write output to file
+```
+
+**What `printf("hello")` actually does:**
+
+```
+write(1, "hello", 5)  = 5
+```
+
+The `1` is stdout (file descriptor 1). `printf` ultimately calls the `write` syscall.
+
+</Accordion>
+
+<Accordion title="xxd / od / hd — Hex Dump Tools">
+
+Inspect raw bytes of any file. Essential for understanding memory layout and finding patterns.
+
+**xxd** (most common):
+```bash
+xxd binary                     # Full hex dump: address + hex + ASCII
+xxd -l 64 binary               # First 64 bytes only
+xxd -s 0x100 -l 32 binary      # 32 bytes starting at offset 0x100
+xxd -r hexfile > binary        # Reverse: convert hex back to binary
+```
+
+**od** (older, still useful):
+```bash
+od -An -tx1 file               # Hex bytes, no address prefix
+od -c file                     # Show as characters (see \0, \n, etc.)
+```
+
+**hd** (hexdump):
+```bash
+hd file                        # Similar output to xxd
+```
+
+**Reading xxd output:**
+
+```
+00000000: 7f45 4c46 0201 0100 0000 0000 0000 0000  .ELF............
+```
+
+The first four bytes `7f 45 4c 46` are the ELF magic — `0x7f` followed by ASCII "ELF". This is how you confirm a file is an ELF binary without using `file`.
+
+</Accordion>
+
+</AccordionGroup>
+
+## Quick reference
+
+| Goal | Command |
+|------|---------|
+| Find hardcoded strings | `strings ./binary` |
+| Disassemble main | `objdump -d -M intel ./binary` |
+| Show ELF entry point | `readelf -h ./binary` |
+| Trace library calls | `ltrace ./binary` |
+| Trace system calls | `strace ./binary` |
+| Hex dump binary | `xxd ./binary \| head -20` |
+| Debug interactively | `gdb ./binary` |
+| List all sections | `readelf -S ./binary` |
+| Find function symbols | `nm ./binary` |

@@ -1,0 +1,280 @@
+---
+title: 'Project 10: Function Call Tracer'
+description: 'Log every function entry and exit using GCC instrumentation hooks — building your own ltrace-like tool'
+keywords: ['function call tracer', 'GCC instrumentation', 'finstrument-functions', '__cyg_profile_func_enter', 'ltrace', 'dladdr', 'C programming', 'reverse engineering']
+---
+
+## Overview
+
+GCC has a built-in feature that inserts a call to a hook function at the entry and exit of every function in your program. You write two tiny C functions, link them with any target binary compiled with one extra flag, and you get a log of every function that executes — timestamps, addresses, and resolved names included.
+
+This is how profiling tools and call-graph generators work internally. Your tracer covers all functions in the binary, which is more than `ltrace` (library calls only) or `strace` (system calls only).
+
+<CardGroup cols={2}>
+  <Card title="Skills practised" icon="code">
+    GCC attributes, `-finstrument-functions`, `dladdr` for symbol resolution, `clock_gettime` for timestamps, linking multiple `.c` files
+  </Card>
+  <Card title="What you produce" icon="terminal">
+    A `tracer.c` you link with any target to print every function entry and exit with name and timestamp
+  </Card>
+</CardGroup>
+
+---
+
+## How GCC instrumentation works
+
+When you compile a file with `-finstrument-functions`, GCC inserts two calls into every function body:
+
+- `__cyg_profile_func_enter(func, caller)` — called at the top of the function
+- `__cyg_profile_func_exit(func, caller)` — called just before the function returns
+
+`func` is the address of the function being entered or exited. `caller` is the return address — the address inside the calling function.
+
+You define these two functions yourself in `tracer.c` and link them with the instrumented target.
+
+<Note>
+You must mark your hook functions with `__attribute__((no_instrument_function))`. Without this, GCC instruments the hooks themselves, causing `__cyg_profile_func_enter` to call itself infinitely and crash the program with a stack overflow.
+</Note>
+
+---
+
+## Step 1 — Basic address tracer
+
+Start with the simplest version: print raw function addresses.
+
+```c
+// tracer.c — compile this separately, link with target
+#include <stdio.h>
+#include <time.h>
+
+void __attribute__((no_instrument_function))
+__cyg_profile_func_enter(void *func, void *caller) {
+    printf("[ENTER] func=%p  caller=%p\n", func, caller);
+}
+
+void __attribute__((no_instrument_function))
+__cyg_profile_func_exit(void *func, void *caller) {
+    printf("[EXIT]  func=%p  caller=%p\n", func, caller);
+}
+```
+
+Compile the target with the instrumentation flag and link both files:
+
+```bash
+gcc -finstrument-functions -Wall -g target.c tracer.c -o traced
+./traced
+```
+
+The output shows hex addresses for every function call. To make sense of them you need symbol resolution.
+
+---
+
+## Step 2 — Resolve function names with dladdr
+
+`dladdr` looks up the symbol name for a given address using the process's dynamic symbol table. Link with `-ldl` to use it:
+
+```c
+#include <stdio.h>
+#include <dlfcn.h>
+
+void __attribute__((no_instrument_function))
+__cyg_profile_func_enter(void *func, void *caller) {
+    Dl_info info;
+    if (dladdr(func, &info) && info.dli_sname)
+        printf("[ENTER] %s\n", info.dli_sname);
+    else
+        printf("[ENTER] %p\n", func);
+}
+
+void __attribute__((no_instrument_function))
+__cyg_profile_func_exit(void *func, void *caller) {
+    Dl_info info;
+    if (dladdr(func, &info) && info.dli_sname)
+        printf("[EXIT]  %s\n", info.dli_sname);
+    else
+        printf("[EXIT]  %p\n", func);
+}
+```
+
+Compile with debug symbols and the dynamic linker library:
+
+```bash
+gcc -finstrument-functions -g target.c tracer.c -o traced -ldl
+./traced
+```
+
+<Note>
+`dladdr` resolves names from the dynamic symbol table. Functions in a binary compiled without `-rdynamic` may not have their names in that table, so you will see addresses instead. Add `-rdynamic` to the target's compile flags to export all symbols:
+
+```bash
+gcc -finstrument-functions -rdynamic -g target.c tracer.c -o traced -ldl
+```
+</Note>
+
+---
+
+## Step 3 — Add timestamps
+
+Add a monotonic timestamp to each entry so you can see how long each function takes:
+
+```c
+#include <stdio.h>
+#include <time.h>
+#include <dlfcn.h>
+
+static const char * __attribute__((no_instrument_function))
+get_name(void *func) {
+    Dl_info info;
+    if (dladdr(func, &info) && info.dli_sname)
+        return info.dli_sname;
+    return NULL;
+}
+
+void __attribute__((no_instrument_function))
+__cyg_profile_func_enter(void *func, void *caller) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    const char *name = get_name(func);
+    if (name)
+        printf("[ENTER] %-30s  at %ld.%09ld\n", name, ts.tv_sec, ts.tv_nsec);
+    else
+        printf("[ENTER] %-18p  at %ld.%09ld\n", func, ts.tv_sec, ts.tv_nsec);
+}
+
+void __attribute__((no_instrument_function))
+__cyg_profile_func_exit(void *func, void *caller) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    const char *name = get_name(func);
+    if (name)
+        printf("[EXIT]  %-30s  at %ld.%09ld\n", name, ts.tv_sec, ts.tv_nsec);
+    else
+        printf("[EXIT]  %-18p  at %ld.%09ld\n", func, ts.tv_sec, ts.tv_nsec);
+}
+```
+
+`CLOCK_MONOTONIC` never goes backwards, which makes it suitable for measuring elapsed time. The `tv_sec` and `tv_nsec` fields give you second and nanosecond components.
+
+---
+
+## Build the project
+
+<Steps>
+  <Step title="Write a target program to instrument">
+    Use your day7 `main.c` or write a new one with a few functions. The more functions it has, the more interesting the trace:
+
+    ```c
+    // target.c
+    #include <stdio.h>
+
+    int add(int a, int b) { return a + b; }
+    int multiply(int a, int b) { return a * b; }
+
+    int main() {
+        int x = add(3, 4);
+        int y = multiply(x, 2);
+        printf("Result: %d\n", y);
+        return 0;
+    }
+    ```
+  </Step>
+
+  <Step title="Create tracer.c">
+    Write `tracer.c` with the timestamped version from Step 3 above.
+  </Step>
+
+  <Step title="Compile both files together">
+    ```bash
+    gcc -finstrument-functions -rdynamic -Wall -g target.c tracer.c -o traced -ldl
+    ```
+
+    The flags do the following:
+    - `-finstrument-functions` — inserts the hook calls into every function in `target.c`
+    - `-rdynamic` — exports all symbols to the dynamic symbol table so `dladdr` can resolve them
+    - `-ldl` — links the dynamic linker library that `dladdr` lives in
+  </Step>
+
+  <Step title="Run and read the trace">
+    ```bash
+    ./traced
+    ```
+
+    Expected output:
+
+    ```
+    [ENTER] main                            at 12345.000100000
+    [ENTER] add                             at 12345.000102000
+    [EXIT]  add                             at 12345.000103500
+    [ENTER] multiply                        at 12345.000104000
+    [EXIT]  multiply                        at 12345.000105000
+    Result: 14
+    [EXIT]  main                            at 12345.000106000
+    ```
+
+    The `ENTER`/`EXIT` pairs nest exactly as the call stack does.
+  </Step>
+
+  <Step title="Compare with ltrace">
+    Run the same binary through `ltrace` and compare:
+
+    ```bash
+    ltrace ./traced 2>&1 | head -20
+    ```
+
+    `ltrace` only shows library calls like `printf`. Your tracer shows `add` and `multiply` too — internal functions that `ltrace` is blind to.
+  </Step>
+</Steps>
+
+---
+
+## Sample output
+
+```
+[ENTER] main                            at 0.000100234
+[ENTER] add                             at 0.000101890
+[EXIT]  add                             at 0.000102100
+[ENTER] multiply                        at 0.000102400
+[EXIT]  multiply                        at 0.000102600
+Result: 14
+[EXIT]  main                            at 0.000103000
+```
+
+---
+
+## Tracer vs ltrace vs strace
+
+| Tool | What it intercepts | Requires recompile? |
+|------|--------------------|---------------------|
+| Your tracer | Every C function in the instrumented binary | Yes — compile with `-finstrument-functions` |
+| `ltrace` | Calls to dynamic library functions (e.g. `strcmp`, `malloc`, `printf`) | No |
+| `strace` | Linux system calls (e.g. `read`, `write`, `open`) | No |
+
+Your tracer is the only one that sees internal functions like `add` and `multiply`. `ltrace` would only show `printf`. `strace` would show the `write` system call that `printf` eventually makes.
+
+<Tip>
+Write the trace output to a file instead of stdout so it does not mix with the program's own output:
+
+```c
+// open a log file once at program start
+static FILE *log_fp = NULL;
+
+void __attribute__((constructor, no_instrument_function))
+tracer_init(void) {
+    log_fp = fopen("trace.log", "w");
+}
+
+void __attribute__((no_instrument_function))
+__cyg_profile_func_enter(void *func, void *caller) {
+    if (!log_fp) return;
+    // write to log_fp instead of stdout
+}
+```
+
+The `__attribute__((constructor))` function runs before `main`, so `log_fp` is always initialised before the first hook fires.
+</Tip>
+
+---
+
+## Reverse engineering connection
+
+Function call tracers are the foundation of dynamic analysis. When a malware analyst runs a suspicious binary and wants to know what it does without reading disassembly, they reach for tools built on exactly this mechanism. The Linux kernel's `ftrace` subsystem and tools like Frida use the same idea — intercept function entry and exit, record what happens. Your `tracer.c` is a stripped-down version of the same concept, and building it from scratch means you understand exactly what the more sophisticated tools are doing.

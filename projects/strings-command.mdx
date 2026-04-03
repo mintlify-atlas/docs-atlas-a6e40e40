@@ -1,0 +1,190 @@
+---
+title: 'Project 4: Custom strings Command'
+description: 'Build your own strings utility that reads a binary file and extracts printable ASCII sequences — just like the real strings tool'
+keywords: ['strings', 'binary', 'file I/O', 'fgetc', 'isprint', 'ASCII', 'C programming', 'reverse engineering']
+---
+
+## Overview
+
+The `/usr/bin/strings` tool works by reading a binary file byte-by-byte and printing every run of printable ASCII characters that is at least 4 bytes long. In this project you build exactly that. Nothing more.
+
+This is one of the first tools a reverse engineer reaches for when examining an unknown binary: it reveals hardcoded strings, error messages, URLs, and sometimes keys or passwords embedded in the file.
+
+<CardGroup cols={2}>
+  <Card title="Skills practised" icon="code">
+    Pointers, arrays, file I/O (`fopen`/`fgetc`), char classification (`isprint`), command-line arguments — Days 4–7
+  </Card>
+  <Card title="What you produce" icon="terminal">
+    A binary that takes a filename argument and prints all printable ASCII sequences ≥ 4 characters, one per line
+  </Card>
+</CardGroup>
+
+---
+
+## Core algorithm
+
+The logic is simple: walk through every byte. If the byte is printable ASCII (range `0x20`–`0x7e`), accumulate it in a buffer. The moment you hit a non-printable byte, check the buffer length — if it is 4 or more, print it, then reset.
+
+```
+open file in binary mode ("rb")
+  ↓
+read one byte at a time with fgetc()
+  ↓
+is byte printable (0x20–0x7e)?
+  yes → append to current sequence
+  no  → sequence length >= 4? → print it
+        reset sequence to empty
+  ↓
+repeat until EOF
+  ↓
+flush any remaining sequence (in case file ends mid-sequence)
+```
+
+---
+
+## Implementation
+
+```c
+#include <stdio.h>
+#include <ctype.h>
+
+#define MIN_STRING_LEN 4
+
+void extract_strings(const char *filename) {
+    FILE *fp = fopen(filename, "rb");
+    if (!fp) { perror("fopen"); return; }
+
+    char buf[256];
+    int  len = 0;
+    int  c;
+
+    while ((c = fgetc(fp)) != EOF) {
+        if (isprint(c)) {
+            if (len < (int)sizeof(buf) - 1)
+                buf[len++] = (char)c;
+        } else {
+            if (len >= MIN_STRING_LEN) {
+                buf[len] = '\0';
+                printf("%s\n", buf);
+            }
+            len = 0;
+        }
+    }
+    /* flush remaining */
+    if (len >= MIN_STRING_LEN) {
+        buf[len] = '\0';
+        printf("%s\n", buf);
+    }
+    fclose(fp);
+}
+
+int main(int argc, char *argv[]) {
+    if (argc < 2) { fprintf(stderr, "Usage: %s <file>\n", argv[0]); return 1; }
+    extract_strings(argv[1]);
+    return 0;
+}
+```
+
+<Note>
+`isprint(c)` from `<ctype.h>` returns non-zero for any byte in the printable ASCII range `0x20`–`0x7e` (space through tilde). You can replace it with a manual range check — `c >= 0x20 && c <= 0x7e` — and the behaviour is identical. `isprint` is more readable; the manual check makes the byte range explicit, which matters when you are thinking about a binary file.
+</Note>
+
+---
+
+## Build and test
+
+<Steps>
+  <Step title="Create the source file">
+    Save the implementation above as `strings.c`.
+  </Step>
+
+  <Step title="Compile">
+    ```bash
+    gcc -Wall -Wextra -g strings.c -o mystrings
+    ```
+  </Step>
+
+  <Step title="Run against your own binary">
+    The compiled binary itself is a valid test target — it contains its own string literals embedded in the ELF:
+
+    ```bash
+    ./mystrings ./mystrings
+    ```
+
+    You will see output like:
+
+    ```
+    /lib64/ld-linux-x86-64.so.2
+    libc.so.6
+    fopen
+    perror
+    printf
+    Usage: %s <file>
+    GCC: (GNU) 13.2.0
+    ...
+    ```
+  </Step>
+
+  <Step title="Compare with the real strings tool">
+    Run the system `strings` on the same binary and diff the output:
+
+    ```bash
+    /usr/bin/strings ./mystrings > real.txt
+    ./mystrings ./mystrings       > mine.txt
+    diff real.txt mine.txt
+    ```
+
+    The outputs will be very close. The real `strings` tool has additional flags (like `-n` for minimum length and `-e` for encoding), but the core logic is what you just wrote.
+  </Step>
+
+  <Step title="Test against a known binary">
+    Try it on a binary you know has an embedded password, like the crackme from the Bonus challenges:
+
+    ```bash
+    ./mystrings ./crackme
+    ```
+
+    If the password is stored as a plain `strcmp` target, it will appear in the output.
+  </Step>
+</Steps>
+
+---
+
+## Full implementation at a glance
+
+The key loop is three lines of logic:
+
+| Condition | Action |
+|-----------|--------|
+| `isprint(c)` is true | Append byte to buffer (guard against overflow with `sizeof(buf) - 1`) |
+| `isprint(c)` is false and `len >= 4` | Null-terminate buffer, print it, reset `len` to 0 |
+| `isprint(c)` is false and `len < 4` | Silent reset — sequence too short |
+
+The post-loop flush handles the edge case where the file ends without a non-printable terminator.
+
+---
+
+## RE connection
+
+Every time you run `strings` on a suspicious binary you are running this exact algorithm. Common finds include:
+
+- Hardcoded credentials and API keys
+- C2 server URLs in malware
+- XOR keys stored as plaintext strings (before they are applied)
+- Debug messages that were accidentally left in
+
+Run `strings` on any ELF binary with `-n 6` to raise the minimum length and reduce noise:
+
+```bash
+strings -n 6 /bin/ls
+```
+
+<Tip>
+**Bonus challenge:** add a `-n` flag so the caller can set the minimum length at runtime:
+
+```bash
+./mystrings -n 6 ./mystrings
+```
+
+Parse `argv` before calling `extract_strings`, and pass the length as a parameter instead of a `#define`.
+</Tip>

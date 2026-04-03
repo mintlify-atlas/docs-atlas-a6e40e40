@@ -1,0 +1,189 @@
+---
+title: 'Project 5: XOR Encryptor/Decryptor'
+description: 'Encrypt and decrypt files with a multi-byte XOR key — the most common obfuscation technique in malware'
+keywords: ['XOR', 'encryption', 'obfuscation', 'malware', 'bitwise', 'file I/O', 'C programming', 'reverse engineering']
+---
+
+## Overview
+
+XOR is the single most common obfuscation technique you will encounter in malware. You will see it in shellcode loaders, in packed binaries, in strings that look like garbage until you XOR them with the right key. In this project you build a tool that XOR-encrypts any file with a multi-byte key and decrypts it back — which is exactly how those loaders work.
+
+<CardGroup cols={2}>
+  <Card title="Skills practised" icon="code">
+    Bitwise XOR (`^`), file I/O (`fopen`/`fgetc`/`fputc`), pointers, `strlen`, modulo arithmetic — Days 3–6
+  </Card>
+  <Card title="What you produce" icon="terminal">
+    A binary that encrypts a file to `encrypted.bin` and decrypts it back, verifiable with `diff` and inspectable with `xxd`
+  </Card>
+</CardGroup>
+
+---
+
+## Why XOR works as a cipher
+
+The XOR operator has one property that makes it useful as a reversible transform:
+
+```
+A ^ K = C        (encrypt: plaintext XOR key → ciphertext)
+C ^ K = A        (decrypt: ciphertext XOR key → plaintext)
+```
+
+XOR the same key twice and you get back the original byte: `A ^ K ^ K = A`. That means encryption and decryption are the same operation — one function handles both.
+
+### Multi-byte key
+
+When the key is longer than one byte you cycle through it using modulo:
+
+```
+byte[0]  ^ key[0 % key_len]
+byte[1]  ^ key[1 % key_len]
+byte[2]  ^ key[2 % key_len]
+...
+byte[N]  ^ key[N % key_len]
+```
+
+A 6-byte key like `"SECRET"` repeats every 6 bytes throughout the ciphertext.
+
+---
+
+## Implementation
+
+```c
+#include <stdio.h>
+#include <string.h>
+
+void xor_process(const char *in_file, const char *out_file,
+                 const char *key, size_t key_len) {
+    FILE *in  = fopen(in_file,  "rb");
+    FILE *out = fopen(out_file, "wb");
+    if (!in || !out) { perror("fopen"); return; }
+
+    int c;
+    size_t i = 0;
+    while ((c = fgetc(in)) != EOF) {
+        fputc(c ^ key[i % key_len], out);
+        i++;
+    }
+    fclose(in);
+    fclose(out);
+}
+
+int main() {
+    const char *key     = "SECRET";
+    size_t      key_len = strlen(key);
+
+    xor_process("input.txt",     "encrypted.bin", key, key_len);
+    xor_process("encrypted.bin", "decrypted.txt", key, key_len);
+
+    printf("Done. Check encrypted.bin with xxd:\n");
+    printf("  xxd encrypted.bin | head\n");
+    return 0;
+}
+```
+
+<Warning>
+XOR with a short, repeated key is **not real encryption**. It provides obfuscation, not confidentiality. A reused key leaks structure — if any byte of plaintext is known (or guessable), the corresponding key byte is revealed immediately: `ciphertext ^ known_plaintext = key_byte`. Do not use this to protect anything sensitive. Use it to understand how malware authors use it.
+</Warning>
+
+---
+
+## Build and test
+
+<Steps>
+  <Step title="Create a test input file">
+    ```bash
+    echo "Hello, this is a secret message!" > input.txt
+    ```
+  </Step>
+
+  <Step title="Compile and run">
+    ```bash
+    gcc -Wall -Wextra -g xor.c -o xor
+    ./xor
+    ```
+  </Step>
+
+  <Step title="Inspect the encrypted output with xxd">
+    ```bash
+    xxd encrypted.bin | head
+    ```
+
+    The bytes look like noise — nothing printable:
+
+    ```
+    00000000: 3b2d 3721 0b17 5416 0d08 5537 2d06 0b08  ;-7!..T...U7-...
+    00000010: 5537 3000 0756 ...
+    ```
+
+    Compare with the plaintext:
+
+    ```bash
+    xxd input.txt | head
+    ```
+
+    ```
+    00000000: 4865 6c6c 6f2c 2074 6869 7320 6973 2061  Hello, this is a
+    00000010: 2073 6563 7265 ...
+    ```
+  </Step>
+
+  <Step title="Verify decryption is lossless">
+    ```bash
+    diff input.txt decrypted.txt
+    ```
+
+    No output means the files are identical — the round-trip is clean.
+  </Step>
+</Steps>
+
+---
+
+## Seeing the key repeat in ciphertext
+
+If the plaintext contains repeated bytes (like a run of spaces or null bytes), the key period becomes visible in the ciphertext. Create a file full of zeros to make this obvious:
+
+```bash
+python3 -c "print('\x00' * 24, end='')" > zeros.bin
+./xor   # modify main temporarily to use zeros.bin as input
+xxd encrypted.bin
+```
+
+The output will be the key `SECRET` repeated: `53 45 43 52 45 54 53 45 43 52 45 54 ...`. This is how analysts identify XOR-obfuscated data in malware samples.
+
+---
+
+## RE connection: finding XOR keys in malware
+
+When analysts examine a malware sample, they look for these patterns:
+
+1. **A tight loop with XOR** — a short loop iterating over a buffer with `xor [reg], reg` in the assembly is a strong signal
+2. **Key length from the modulo** — the divisor in the modulo operation (or the counter reset condition) tells you the key length
+3. **Known-plaintext attack** — if you know the first few bytes of the plaintext (e.g., `MZ` for a PE file, `7f 45 4c 46` for ELF), XOR them with the first bytes of ciphertext to recover key bytes
+
+```bash
+# example: if encrypted.bin[0] = 0x3b and you know plaintext[0] = 'H' (0x48)
+# then key[0] = 0x3b ^ 0x48 = 0x73 = 'S'
+python3 -c "print(hex(0x3b ^ 0x48))"
+```
+
+<Tip>
+To practice key recovery: encrypt a file with a key you set yourself, then give only `encrypted.bin` to a classmate. They know the plaintext file format (plain text starting with "Hello") — can they recover the key?
+
+You can also use `xortool` (a Python tool) to automate key-length detection and key recovery from XOR-encrypted binaries:
+
+```bash
+pip install xortool
+xortool encrypted.bin
+```
+</Tip>
+
+---
+
+## Bonus challenges
+
+| Challenge | What to build |
+|-----------|---------------|
+| Accept key from `argv` | `./xor input.txt encrypted.bin SECRET` |
+| Accept key as hex | `./xor input.txt encrypted.bin 0x534543524554` |
+| Detect key length | Count repeated byte patterns in ciphertext to guess key period |
+| XOR a whole ELF | Encrypt `./xor` itself. Can `strings` find anything in the output? |

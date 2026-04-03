@@ -1,0 +1,155 @@
+---
+title: "Double Pointers & Arrays"
+description: "Pointer-to-pointer, array decay, and how memory traversal patterns appear in reverse engineering"
+---
+
+A double pointer is a pointer that stores the address of another pointer. Once you're comfortable with `int *p`, a `int **pp` is just one more level of indirection — `pp` holds the address of `p`, which holds the address of an `int`.
+
+## The chain of indirection
+
+```c
+#include <stdio.h>
+
+int main()
+{
+    int x = 5;
+    int *p = &x;
+    int **dd = &p;
+
+    printf("%d\n", x);    // 5 — the value directly
+    printf("%d\n", *p);   // 5 — one dereference through p
+    printf("%d\n", **dd); // 5 — two dereferences through dd -> p -> x
+
+    return 0;
+}
+```
+
+All three `printf` calls print `5`. The chain is: `dd` → address of `p` → address of `x` → value `5`.
+
+To visualize it:
+
+```
+dd  →  [ address of p ]
+p   →  [ address of x ]
+x   →  [ 5            ]
+```
+
+Each `*` in `**dd` follows one arrow. Two arrows, two dereferences.
+
+## Arrays and the "array name" rule
+
+```c
+int arr[3] = {10, 20, 30};
+printf("%d\n", arr[0]);  // 10 — index notation
+printf("%d\n", *arr);    // 10 — dereference the array name
+```
+
+Both lines print `10`. The array name `arr` behaves like a pointer to its first element in most expressions.
+
+<Note>
+The array itself is not exactly a normal pointer variable. But in many expressions, it behaves like a pointer to the first element:
+
+> `array name → first element's address`
+
+The key difference: you **cannot** reassign an array name. `arr = arr + 1` is a compile error. A regular `int *p` can be reassigned freely.
+</Note>
+
+## `arr[i]` is `*(arr + i)`
+
+The index operator is syntactic sugar for pointer arithmetic. These two expressions are always identical:
+
+```c
+arr[i]      // index notation
+*(arr + i)  // equivalent pointer arithmetic
+```
+
+The compiler generates the same machine code for both. When you see `[base + index*scale]` addressing in x86 assembly, that's exactly this pattern.
+
+## Three ways to iterate an array
+
+```c
+#include <stdio.h>
+
+int main()
+{
+    int arr[5] = {10, 20, 30, 40, 50};
+
+    // Method 1: index notation
+    for (int i = 0; i < 5; i++)
+        printf("%d ", arr[i]);
+    printf("\n");
+
+    // Method 2: pointer arithmetic, array stays fixed
+    for (int i = 0; i < 5; i++)
+        printf("%d ", *(arr + i));
+    printf("\n");
+
+    // Method 3: separate pointer, increment it
+    int *p = arr;
+    for (int i = 0; i < 5; i++)
+        printf("%d ", *p++);
+    printf("\n");
+
+    return 0;
+}
+```
+
+All three produce the same output. Method 3 — using a separate pointer that advances with `p++` — is the pattern you'll see most often in disassembly, where a register is incremented by `sizeof(type)` each iteration.
+
+### What this looks like in assembly
+
+When the compiler processes `*p++`, it loads `*p`, then adds 4 (for an `int`) to `p`. In x86:
+
+```asm
+mov  eax, [rax]      ; load *p
+add  rax, 4          ; p++
+```
+
+Recognizing this two-instruction pattern in disassembly tells you the code is iterating an int array.
+
+## Double pointer use cases
+
+### Dynamic allocation
+
+A double pointer lets a function allocate memory and hand back the pointer to the caller:
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+
+void allocate(int **ptr, int value)
+{
+    *ptr = malloc(sizeof(int));  // allocate space
+    **ptr = value;               // write the value
+}
+
+int main()
+{
+    int *p = NULL;
+    allocate(&p, 42);
+    printf("%d\n", *p);  // 42
+    free(p);
+    return 0;
+}
+```
+
+Without the double pointer, `allocate` could only modify a local copy of `ptr`. With `int **ptr`, it modifies the caller's pointer directly.
+
+### `argv` in main
+
+```c
+int main(int argc, char **argv)
+```
+
+`argv` is a double pointer: it points to an array of `char *` pointers, each of which points to a command-line argument string. To access argument 0 (the program name), you write `argv[0]` or `*argv`. To access its first character: `argv[0][0]` or `**argv`.
+
+## Array name vs pointer: the key difference
+
+| Operation          | `int arr[5]` | `int *p = arr` |
+| ------------------ | ------------ | -------------- |
+| Access element `i` | `arr[i]`     | `p[i]` or `*(p+i)` |
+| Increment          | **Not allowed** — compile error | `p++` works fine |
+| `sizeof`           | Returns full array size (20 bytes) | Returns pointer size (8 bytes) |
+| Pass to function   | Decays to `int *` | Passed as `int *` |
+
+This distinction matters when you're reversing code: a local array in a function has a fixed stack address, while a pointer register gets incremented through the loop.

@@ -1,0 +1,199 @@
+---
+title: "Functions & the Call Stack"
+description: "Declaration vs definition, pass by value vs reference, and how the call stack works in memory"
+---
+
+Functions are the unit of structure in C code — and in a compiled binary, they're the unit of analysis. When you disassemble a program, you navigate it function by function. Understanding how functions are declared, how arguments are passed, and what the call stack looks like is essential for both writing C and reading assembly.
+
+## Functions from day7/main.c
+
+Here are three functions that demonstrate the common patterns: no-argument, array argument, and return value:
+
+```c
+#include <stdio.h>
+
+void greetUser()
+{
+    printf("Hello Njox \n");
+}
+
+void printUser(char name[])
+{
+    printf("Hello %s", name);
+}
+
+int calculateAge(int yearOfBirth)
+{
+    int thisYear = 2025;
+    return thisYear - yearOfBirth;
+}
+
+int main()
+{
+    printf("Day 7 bro! \n");
+
+    greetUser();
+
+    printUser("Njox");
+
+    printf("Your age is: %d\n", calculateAge(2001));
+
+    return 0;
+}
+```
+
+Output:
+
+```
+Day 7 bro!
+Hello Njox
+Hello Njox
+Your age is: 24
+```
+
+## Declaration vs definition
+
+A **declaration** (prototype) tells the compiler the function's name, return type, and parameter types. A **definition** provides the actual body.
+
+```c
+// Declaration — compiler now knows the signature
+int calculateAge(int yearOfBirth);
+
+// Definition — this is where the code lives
+int calculateAge(int yearOfBirth)
+{
+    int thisYear = 2025;
+    return thisYear - yearOfBirth;
+}
+```
+
+When all your functions are defined above `main` (as in day7/main.c), you don't need separate declarations. When functions call each other in a different order, declarations prevent "implicit function" warnings from `gcc -Wall`.
+
+### void as return type and parameter
+
+- `void` return type means the function doesn't return a value: `void greetUser()`.
+- `void` as the only parameter explicitly says the function takes no arguments: `void greetUser(void)`. This is stricter than `void greetUser()` in C (which allows any arguments to be passed).
+
+## Pass by value vs pass by reference
+
+In C, **all arguments are passed by value** by default. The function receives a copy of the argument — modifying it inside the function has no effect on the caller's variable.
+
+```c
+void tryToDouble(int n)
+{
+    n = n * 2;  // only modifies the local copy
+}
+
+int main()
+{
+    int x = 5;
+    tryToDouble(x);
+    printf("%d\n", x);  // still 5 — caller's copy unchanged
+    return 0;
+}
+```
+
+To let a function modify the caller's variable, pass a **pointer** to it:
+
+```c
+void swap(int *a, int *b)
+{
+    int tmp = *a;
+    *a = *b;
+    *b = tmp;
+}
+
+int main()
+{
+    int x = 10, y = 20;
+    swap(&x, &y);
+    printf("%d %d\n", x, y);  // 20 10
+    return 0;
+}
+```
+
+`swap` receives the addresses of `x` and `y`, so `*a = *b` writes through the pointer directly into the caller's memory.
+
+## The call stack
+
+Every time you call a function, the processor pushes a **stack frame** onto the call stack. The stack grows downward in memory on x86.
+
+<Steps>
+  <Step title="Call instruction executes">
+    The `call` instruction does two things: it pushes the **return address** (the address of the instruction after `call`) onto the stack, then jumps to the function's first instruction.
+  </Step>
+  <Step title="Stack frame is set up">
+    The function's prologue saves the caller's base pointer and establishes its own:
+    ```asm
+    push rbp          ; save caller's frame pointer
+    mov  rbp, rsp     ; set up new frame pointer
+    sub  rsp, N       ; allocate space for local variables
+    ```
+  </Step>
+  <Step title="Arguments and locals live on the stack">
+    Local variables (like `thisYear` in `calculateAge`) are stored at negative offsets from `rbp`. Function arguments may be in registers (x86-64 calling convention passes first 6 ints in `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`) or on the stack for additional arguments.
+  </Step>
+  <Step title="Return value is placed in rax">
+    The `return` statement places the return value in the `rax` register (for integers and pointers). The caller reads `rax` after `call` returns.
+  </Step>
+  <Step title="Stack frame is torn down">
+    The function epilogue restores the previous frame:
+    ```asm
+    mov  rsp, rbp     ; restore stack pointer
+    pop  rbp          ; restore caller's frame pointer
+    ret               ; pop return address and jump to it
+    ```
+    The `ret` instruction pops the saved return address from the stack and jumps there.
+  </Step>
+</Steps>
+
+<Note>
+**Why the call stack matters in reverse engineering:** when you set a breakpoint in gdb and run `backtrace` (or `bt`), you're reading the call stack — a chain of return addresses. Each frame tells you which function called which. In a buffer overflow, the goal is to overwrite the saved return address on the stack so that `ret` jumps to attacker-controlled code instead of the legitimate return address.
+</Note>
+
+## Function pointers
+
+A function pointer stores the address of a function and lets you call it indirectly. This pattern appears in C callbacks, jump tables (especially in compiled switch statements), and virtual dispatch in C++.
+
+```c
+#include <stdio.h>
+
+void greetUser()
+{
+    printf("Hello Njox \n");
+}
+
+int main()
+{
+    // Declare a pointer to a function that takes void and returns void
+    void (*fp)(void);
+
+    // Store the address of greetUser
+    fp = greetUser;
+
+    // Call through the pointer
+    fp();   // prints: Hello Njox
+
+    return 0;
+}
+```
+
+The type `void (*fp)(void)` reads: `fp` is a pointer (`*fp`) to a function that takes `void` and returns `void`.
+
+## Finding functions in a binary
+
+After compiling, use `objdump -d` to disassemble and find your functions by name:
+
+```bash
+gcc -o main day7/main.c
+objdump -d main | grep -A 20 "<greetUser>"
+```
+
+You'll see each function as a labeled block of assembly, starting with the prologue (`push rbp` / `mov rbp, rsp`) and ending with `ret`. The `call` instruction that invokes `greetUser` from `main` shows the target address, which `objdump` resolves to the function name for you.
+
+```bash
+# Also try: list all functions in the binary
+objdump -d main | grep "^[0-9a-f]* <"
+```
+
+This lists every function entry point — the same view you'd see when opening the binary in Ghidra or IDA Pro.

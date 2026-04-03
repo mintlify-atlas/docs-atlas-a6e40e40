@@ -1,0 +1,172 @@
+---
+title: "Strings & Safe I/O"
+description: "How strings are stored in C, why strcpy is dangerous, and how to read input safely with fgets"
+---
+
+Strings in C are not a built-in type — they're just arrays of `char` values with a null byte (`\0`) at the end. This simplicity is also a major source of vulnerabilities. Understanding how strings are stored and how to read input safely is essential for both writing secure code and understanding how exploits work.
+
+## How strings are stored
+
+A C string is a sequence of characters in memory, terminated by a null byte (`\0`, value 0x00). The null byte is what marks the end — without it, string functions don't know where to stop.
+
+```c
+#include <stdio.h>
+
+int main()
+{
+    char jina[] = "Godbless Nyagawa";
+    printf("%s\n", jina);
+    return 0;
+}
+```
+
+The array `jina` holds 17 bytes: one for each character plus the `\0` at the end. In memory:
+
+```
+G  o  d  b  l  e  s  s     N  y  a  g  a  w  a  \0
+47 6f 64 62 6c 65 73 73 20 4e 79 61 67 61 77 61 00
+```
+
+The null terminator is why `%s` in `printf` knows when to stop printing.
+
+## Why strcpy is dangerous
+
+<Warning>
+`strcpy` copies bytes from source to destination **with no bounds checking**. If the source is longer than the destination buffer, `strcpy` keeps writing past the end of the buffer, overwriting whatever is in adjacent memory. This is a **buffer overflow**.
+
+```c
+#include <stdio.h>
+#include <string.h>
+
+int main()
+{
+    char source[] = "Njox";
+    char destinaton[2];        // only 2 bytes — "Njox" needs 5 (4 chars + \0)
+
+    strcpy(destinaton, source); // overwrites memory beyond destinaton[]
+
+    printf("Source string: %s\n", source);
+    printf("Destination string: %s\n", destinaton);
+    printf("Size of destination: %zu\n", sizeof(destinaton));  // still 2
+
+    return 0;
+}
+```
+
+`"Njox"` is 5 bytes (4 characters + `\0`), but `destinaton` is only 2 bytes. `strcpy` writes all 5 bytes starting at `destinaton[0]`, corrupting 3 bytes of memory beyond the buffer's end.
+</Warning>
+
+### What corruption looks like
+
+The bytes `strcpy` writes past the buffer overwrite whatever the compiler placed there — the next local variable, saved registers, or the function's return address. The return address is the most dangerous target: overwriting it with a controlled value lets an attacker redirect execution to arbitrary code.
+
+### Stack protector
+
+Compile the `strcpy` example with and without the stack protector to see the difference:
+
+```bash
+# Without protection — silent corruption
+gcc str.c -o str_unsafe
+
+# With stack protector — detects smashed stack and aborts
+gcc str.c -fstack-protector -o str_safe
+```
+
+With `-fstack-protector`, GCC places a **canary value** (a random sentinel) on the stack between local variables and the saved return address. On function return, the canary is checked. If it changed, the runtime prints `stack smashing detected` and kills the process before the corrupted return address is used.
+
+## Safe alternatives
+
+### strncpy
+
+`strncpy` copies at most `n` bytes and won't overflow — but it doesn't null-terminate the destination if the source is at least `n` bytes long. Always add the null terminator yourself:
+
+```c
+char dest[5];
+strncpy(dest, source, sizeof(dest) - 1);
+dest[sizeof(dest) - 1] = '\0';   // always null-terminate manually
+```
+
+### fgets for user input
+
+`fgets` reads at most `n-1` characters from a stream and always null-terminates. It's the correct tool for reading a line of user input:
+
+```c
+#include <stdio.h>
+
+int main()
+{
+    char jina[10];
+    printf("Enter your name: ");
+
+    fgets(jina, sizeof(jina), stdin);  // reads at most 9 chars + \0
+
+    printf("Jambo: %s", jina);         // note: fgets keeps the newline
+    return 0;
+}
+```
+
+`fgets` stops after `sizeof(jina) - 1 = 9` characters regardless of how much input the user types. The remaining input stays in the buffer; the program never overflows.
+
+<Tip>
+`fgets` includes the trailing newline `\n` in the buffer if there's room. If you want to strip it:
+
+```c
+jina[strcspn(jina, "\n")] = '\0';
+```
+
+`strcspn` returns the length of the initial segment of `jina` that doesn't contain `\n`, which is exactly where the newline lives.
+</Tip>
+
+## fgets vs scanf
+
+| Feature                  | `fgets`                             | `scanf("%s", ...)`                    |
+| ------------------------ | ----------------------------------- | ------------------------------------- |
+| Bounds checking          | Yes — you specify the buffer size   | No — stops at whitespace, no limit    |
+| Reads spaces             | Yes — reads the full line           | No — stops at first space             |
+| Includes newline         | Yes (if buffer has room)            | No                                    |
+| Buffer overflow risk     | None if size is correct             | High — never use `%s` without width   |
+| Recommended for input    | Yes                                 | Only with width specifier: `%9s`      |
+
+## Character ASCII values
+
+Every character in a C string is just a number. You can inspect it directly:
+
+```c
+char str[] = "Njox";
+for (int i = 0; str[i] != '\0'; i++)
+    printf("%c -> %d (0x%02x)\n", str[i], str[i], (unsigned char)str[i]);
+```
+
+Output:
+
+```
+N -> 78 (0x4e)
+j -> 106 (0x6a)
+o -> 111 (0x6f)
+x -> 120 (0x78)
+```
+
+In a hex dump, these are the exact bytes you'll see. Recognizing ASCII ranges (`0x41`–`0x5A` uppercase, `0x61`–`0x7A` lowercase) lets you spot strings in raw memory.
+
+## Inspection tools
+
+When you want to look at what's actually in a binary or a memory dump, use one of these tools:
+
+| Tool  | What it shows                                | Best for                              |
+| ----- | -------------------------------------------- | ------------------------------------- |
+| `xxd` | Hex + ASCII side-by-side, 16 bytes per row   | General hex inspection, spot strings  |
+| `od`  | Octal, hex, decimal, or char dump            | Legacy/script use, octal analysis     |
+| `hd`  | Canonical hex dump (same as `hexdump -C`)    | Clean hex + ASCII, portable           |
+
+```bash
+# View the binary of a compiled program
+xxd str_unsafe | head -40
+
+# View raw bytes as hex with ASCII
+hd str.c
+
+# View with octal representation
+od -c str.c
+```
+
+With `xxd`, you can find your string `"Njox"` as `4e 6a 6f 78` in the binary. The null byte `00` immediately follows. This is how static analysis tools extract strings from binaries — they look for sequences of printable bytes terminated by `\0`.

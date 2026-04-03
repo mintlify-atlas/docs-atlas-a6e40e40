@@ -1,0 +1,69 @@
+---
+title: "C Programming: Security & Reverse Engineering Track"
+description: "A structured 7-day curriculum taking you from Hello World to real reverse engineering skills — ELF parsing, x86 disassembly, and binary exploitation."
+---
+
+Welcome to the **C Programming: Security & Reverse Engineering Track** — a hands-on curriculum designed to teach you C from the ground up, with a focused lens on security and reverse engineering.
+
+By the end of this track, you'll understand how programs work at the memory level, how binaries are structured, and how to use tools like `gdb`, `objdump`, `ltrace`, and `readelf` to analyze and reverse real programs.
+
+<CardGroup cols={2}>
+  <Card title="Setup your environment" icon="gear" href="/setup">
+    Install GCC, configure your Makefile, and write your first C program
+  </Card>
+  <Card title="View the roadmap" icon="map" href="/roadmap">
+    See the full 7-day plan and project schedule through May 2026
+  </Card>
+  <Card title="Core C concepts" icon="book" href="/concepts/data-types">
+    Learn data types, pointers, bitwise ops, strings, and functions
+  </Card>
+  <Card title="Security & RE" icon="shield" href="/security/overview">
+    Explore buffer overflows, ELF binaries, and memory inspection
+  </Card>
+</CardGroup>
+
+## What you'll learn
+
+This track covers the C fundamentals that every reverse engineer needs:
+
+<CardGroup cols={2}>
+  <Card title="Data types & memory" icon="database" href="/concepts/data-types">
+    Understand how `int`, `char`, `float`, and pointers are stored in memory
+  </Card>
+  <Card title="Bitwise operators" icon="code" href="/concepts/bitwise-operators">
+    Master AND, OR, XOR, shifts — the building blocks of encryption and flags
+  </Card>
+  <Card title="Pointers & double pointers" icon="arrow-pointer" href="/concepts/pointers">
+    Navigate memory directly using pointer arithmetic and dereferencing
+  </Card>
+  <Card title="Strings & buffer overflows" icon="triangle-exclamation" href="/concepts/strings-buffers">
+    Learn why `strcpy` is dangerous and how buffer overflows work
+  </Card>
+  <Card title="Functions & the call stack" icon="layer-group" href="/concepts/functions">
+    Understand stack frames, return addresses, and function pointers
+  </Card>
+  <Card title="10 progressive projects" icon="rocket" href="/projects/binary-converter">
+    Build tools from a binary converter to an ELF header parser
+  </Card>
+</CardGroup>
+
+## Curriculum structure
+
+<Steps>
+  <Step title="Days 1–3: Foundations">
+    Set up GCC, explore data types with `sizeof()`, and master bitwise operators. Build intuition for how the machine thinks in bits and bytes.
+  </Step>
+  <Step title="Days 4–5: Memory & pointers">
+    Learn pointer fundamentals, pointer arithmetic, double pointers, and how arrays map to memory. This is the core skill for reading assembly output.
+  </Step>
+  <Step title="Days 6–7: Strings, I/O & functions">
+    Understand string storage, buffer overflow risks, safe I/O with `fgets`, and how the call stack works when functions are called.
+  </Step>
+  <Step title="Projects: Beginner → Advanced">
+    Apply everything in 10 real projects — from a binary converter and XOR encryptor to an ELF header parser, x86 disassembler, and crackme challenge series.
+  </Step>
+</Steps>
+
+<Note>
+  All code in this curriculum is compiled with `gcc -Wall -Wextra -g` — enabling all warnings and debug symbols from day one. This is standard practice for serious C development and reverse engineering work.
+</Note>

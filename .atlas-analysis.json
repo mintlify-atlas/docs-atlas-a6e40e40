@@ -1,0 +1,118 @@
+{
+  "projectType": "general",
+  "projectName": "C Programming: Security & Reverse Engineering Track",
+  "projectDescription": "A structured 7-day C programming curriculum focused on low-level concepts, memory, bitwise operations, and reverse engineering skills.",
+  "theme": "aspen",
+  "primaryColor": "#1a1a2e",
+  "lightColor": "#16213e",
+  "darkColor": "#0f3460",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Learn",
+        "groups": [
+          {
+            "group": "Getting Started",
+            "pages": [
+              "introduction",
+              "setup",
+              "roadmap"
+            ]
+          },
+          {
+            "group": "Core C Concepts",
+            "pages": [
+              "concepts/data-types",
+              "concepts/bitwise-operators",
+              "concepts/pointers",
+              "concepts/double-pointers-arrays",
+              "concepts/strings-buffers",
+              "concepts/functions"
+            ]
+          },
+          {
+            "group": "Security & Reverse Engineering",
+            "pages": [
+              "security/overview",
+              "security/buffer-overflow",
+              "security/memory-inspection",
+              "security/elf-binaries"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Projects",
+        "groups": [
+          {
+            "group": "Beginner Projects",
+            "pages": [
+              "projects/binary-converter",
+              "projects/bitwise-flag-system",
+              "projects/data-type-inspector"
+            ]
+          },
+          {
+            "group": "Intermediate Projects",
+            "pages": [
+              "projects/strings-command",
+              "projects/xor-encryptor",
+              "projects/memory-scanner"
+            ]
+          },
+          {
+            "group": "Advanced Projects",
+            "pages": [
+              "projects/elf-header-parser",
+              "projects/simple-disassembler",
+              "projects/password-crackme",
+              "projects/function-call-tracer"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Reference",
+        "groups": [
+          {
+            "group": "Practice Questions",
+            "pages": [
+              "reference/questions-day1-day3",
+              "reference/questions-day4-day7",
+              "reference/re-challenges"
+            ]
+          },
+          {
+            "group": "Tools & Resources",
+            "pages": [
+              "reference/gcc-flags",
+              "reference/re-tools"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "7-day structured curriculum from Hello World to reverse engineering",
+    "Hands-on bitwise operator exercises with security context",
+    "Pointer and memory fundamentals essential for RE",
+    "Buffer overflow demonstrations and safe I/O practices",
+    "10 progressive projects from binary converter to ELF parser",
+    "Practical RE tools: gdb, objdump, ltrace, strace, readelf",
+    "ELF binary analysis and x86 disassembly projects",
+    "XOR encryption/decryption and crackme challenge series"
+  ],
+  "publicApiSurface": [
+    "set_permission(int flags, int perm)",
+    "remove_permission(int flags, int perm)",
+    "check_permission(int flags, int perm)",
+    "is_bit_set(int num, int pos)",
+    "swap(int *a, int *b)",
+    "power(int base, int exp)",
+    "factorial(int n)",
+    "greetUser()",
+    "printUser(char name[])",
+    "calculateAge(int yearOfBirth)"
+  ]
+}

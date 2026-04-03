@@ -1,0 +1,131 @@
+---
+title: "Data Types & sizeof()"
+description: "How C stores int, char, float, double, and void* in memory — and why size matters for reverse engineering"
+---
+
+Every time you declare a variable in C, the compiler reserves a fixed number of bytes in memory. The `sizeof()` operator tells you exactly how many. Understanding this is the first step toward reading a binary like a machine does.
+
+## How integers are stored
+
+C stores integers as a sequence of bytes in memory. An `int` on a 64-bit system occupies 4 consecutive bytes. Those 4 bytes hold 32 bits, which can represent values from −2,147,483,648 to 2,147,483,647 (signed) or 0 to 4,294,967,295 (unsigned).
+
+<Note>
+`sizeof()` always returns a count in **bytes**, not bits. To get the number of bits, multiply by 8 — or better, by `CHAR_BIT` from `<limits.h>` to be portable:
+
+```c
+sizeof(int) * CHAR_BIT   // 32 on most systems
+```
+</Note>
+
+## Sizes of all basic types
+
+This program prints the size of every common C type. The output comes directly from the compiler — no guessing:
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    printf("char       : %zu bytes\n", sizeof(char));
+    printf("short      : %zu bytes\n", sizeof(short));
+    printf("int        : %zu bytes\n", sizeof(int));
+    printf("long       : %zu bytes\n", sizeof(long));
+    printf("long long  : %zu bytes\n", sizeof(long long));
+    printf("float      : %zu bytes\n", sizeof(float));
+    printf("double     : %zu bytes\n", sizeof(double));
+    printf("pointer    : %zu bytes\n", sizeof(void *));
+    return 0;
+}
+```
+
+Running this on a 64-bit Linux system produces:
+
+```
+char       : 1 bytes
+short      : 2 bytes
+int        : 4 bytes
+long       : 8 bytes
+long long  : 8 bytes
+float      : 4 bytes
+double     : 8 bytes
+pointer    : 8 bytes
+```
+
+### Type sizes on a 64-bit system
+
+| Type        | Size (bytes) | Size (bits) | Common use                      |
+| ----------- | ------------ | ----------- | ------------------------------- |
+| `char`      | 1            | 8           | Characters, raw bytes           |
+| `short`     | 2            | 16          | Small integers                  |
+| `int`       | 4            | 32          | General-purpose integer         |
+| `long`      | 8            | 64          | Large integers (platform-dependent) |
+| `long long` | 8            | 64          | Guaranteed 64-bit integer       |
+| `float`     | 4            | 32          | Single-precision floating point |
+| `double`    | 8            | 64          | Double-precision floating point |
+| `void *`    | 8            | 64          | Any pointer (address-sized)     |
+
+### The `%zu` format specifier
+
+`sizeof()` returns a value of type `size_t`, which is an unsigned integer type. Always use `%zu` to print it — using `%d` can cause warnings or wrong output on 64-bit systems where `size_t` is larger than `int`.
+
+```c
+printf("Size of int is: %zu \n", sizeof(int));
+printf("Size of double is: %zu \n", sizeof(double));
+printf("Size of char is: %zu \n", sizeof(char));
+printf("Size of short is: %zu \n", sizeof(short));
+printf("Size of long is: %zu \n", sizeof(long));
+printf("Size of float is: %zu \n", sizeof(float));
+printf("Size of long long is: %zu \n", sizeof(long long));
+```
+
+## Struct padding and alignment
+
+The compiler doesn't always pack struct members back-to-back. It inserts **padding bytes** to align each field on a memory boundary that matches its size. This makes the processor's memory access faster, but it means `sizeof(struct)` is often larger than the sum of its members.
+
+```c
+#include <stdio.h>
+
+struct Info
+{
+    int age;        // 4 bytes, starts at offset 0
+    double salary;  // 8 bytes, starts at offset 8 (4 bytes of padding inserted)
+    char name[12];  // 12 bytes, starts at offset 16
+};
+
+int main()
+{
+    struct Info person;
+    printf("The size of struct: %zu\n", sizeof(person));
+    return 0;
+}
+```
+
+You might expect `4 + 8 + 12 = 24` bytes, but the actual output is `32` because the compiler pads after `age` to align `double` on an 8-byte boundary.
+
+<Note>
+The rule of thumb: a field of size `N` must start at a memory address divisible by `N`. The struct itself is padded at the end to a multiple of its largest member's alignment.
+</Note>
+
+## Why type sizes matter in reverse engineering
+
+When you open a binary in a hex editor or disassembler, there are no type names — only raw bytes at addresses. Knowing type sizes lets you reconstruct what the original data looked like.
+
+<CardGroup cols={2}>
+  <Card title="Reading a hex dump" icon="magnifying-glass">
+    When you run `xxd` on a compiled binary, each pair of hex digits is one byte. Knowing that an `int` is 4 bytes and a `double` is 8 bytes lets you slice the dump into meaningful fields.
+  </Card>
+  <Card title="Pointer-sized fields" icon="arrow-pointer">
+    Every pointer (`void *`, `int *`, `char *`) is 8 bytes on a 64-bit system. In assembly output, you'll see 8-byte load/store instructions for any pointer value.
+  </Card>
+</CardGroup>
+
+### Inspect your binary with xxd
+
+After compiling, you can find your string literals and data in the binary itself:
+
+```bash
+gcc -o main main.c
+xxd main | grep -A 2 "your_string"
+```
+
+Each row of `xxd` output shows 16 bytes (two groups of 8). Once you know your type sizes, you can navigate the hex dump field by field.

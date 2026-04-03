@@ -1,0 +1,198 @@
+---
+title: "ELF Binaries"
+description: "Understand the structure of compiled Linux executables — the foundation of reverse engineering"
+---
+
+When you compile a C program on Linux, `gcc` produces an ELF file. ELF — Executable and Linkable Format — is the standard binary format for Linux executables, shared libraries, and object files. Every binary you analyze with `gdb`, `objdump`, or `readelf` is an ELF file.
+
+Understanding ELF structure is the prerequisite for reading assembly output, writing an ELF header parser, and analyzing binaries you didn't compile yourself.
+
+## Reading the `file` command output
+
+From the day 1 exercise in questions.md, compiling `printName.c` with debug symbols and running `file` gives:
+
+```bash
+$ file printName
+printName: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=3317f5e7aa4eee14cc55e4089435d4df9fb05880, for GNU/Linux 3.2.0, with debug_info, not stripped
+```
+
+Each field tells you something specific:
+
+| Field | Meaning |
+|-------|---------|
+| `ELF 64-bit` | ELF format, compiled for a 64-bit architecture |
+| `LSB` | Least Significant Byte first — x86 is little-endian |
+| `pie executable` | Position Independent Executable — addresses change each run (see ASLR note below) |
+| `x86-64` | Target CPU architecture: 64-bit x86 |
+| `version 1 (SYSV)` | ELF version 1, System V ABI |
+| `dynamically linked` | Imports functions from shared libraries (e.g., `libc`) at runtime |
+| `interpreter /lib64/ld-linux-x86-64.so.2` | The dynamic linker that loads the binary |
+| `BuildID[sha1]=3317f5e7...` | Unique hash identifying this build — useful for matching binaries to debug info |
+| `for GNU/Linux 3.2.0` | Minimum kernel version required |
+| `with debug_info` | DWARF debug info is present (compiled with `-g`) |
+| `not stripped` | Symbol table is intact — function and variable names are preserved |
+
+<Note>
+PIE (Position Independent Executable) means the binary can be loaded at any address in memory. Combined with ASLR (Address Space Layout Randomization), the base address changes every time the program runs. This makes it harder to write exploits with hardcoded addresses — you'll need to leak an address first or disable ASLR in a controlled environment (`echo 0 | sudo tee /proc/sys/kernel/randomize_va_space`).
+</Note>
+
+## ELF structure
+
+An ELF file has three main structural elements: the ELF header, section headers, and program headers.
+
+### ELF header
+
+The first 64 bytes of every ELF file. Start with the magic bytes:
+
+```
+Offset 0x00: 7f 45 4c 46  →  \x7f E L F
+```
+
+These four bytes identify any file as an ELF binary — `xxd ./str | head -1` will always start with `7f 45 4c 46`.
+
+The header also contains:
+- Architecture (`e_machine`): `0x3e` = x86-64
+- Entry point (`e_entry`): the virtual address where execution begins
+- Offset to section headers (`e_shoff`)
+- Offset to program headers (`e_phoff`)
+- Number of sections and segments
+
+### Sections
+
+Sections organize the binary for linking. The key ones:
+
+| Section | Contents |
+|---------|---------|
+| `.text` | Compiled machine code (executable) |
+| `.data` | Initialized global and static variables |
+| `.rodata` | Read-only data: string literals, constants |
+| `.bss` | Uninitialized global/static variables (zero-filled at load) |
+| `.symtab` | Symbol table: function and variable names with addresses |
+| `.debug_*` | DWARF debug info (present when compiled with `-g`) |
+
+The string `"Njox"` from `str.c` lives in `.rodata`. The compiled instructions for `main` live in `.text`.
+
+### Program headers (segments)
+
+Program headers describe how the binary is loaded into memory. Where section headers are for the linker, program headers are for the loader. Each segment maps one or more sections into a memory region with specific permissions (`r`, `w`, `x`).
+
+## Key RE commands
+
+### `readelf -h` — ELF header
+
+```bash
+readelf -h ./str
+```
+
+```
+ELF Header:
+  Magic:   7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+  Class:                             ELF64
+  Data:                              2's complement, little endian
+  OS/ABI:                            UNIX - System V
+  Type:                              DYN (Position-Independent Executable file)
+  Machine:                           Advanced Micro Devices X86-64
+  Entry point address:               0x1060
+  Start of program headers:          64 (bytes into file)
+  Start of section headers:          13976 (bytes into file)
+  Number of sections:                31
+```
+
+The entry point (`0x1060`) is not `main`. It's `_start` — the C runtime startup code in `libc` that initializes the program, sets up `argc`/`argv`, calls global constructors, then calls your `main`. When you set a breakpoint on `main` in `gdb`, you're skipping several hundred instructions of initialization.
+
+### `readelf -S` — section headers
+
+```bash
+readelf -S ./str
+```
+
+Shows all 31 sections with their names, types, virtual addresses, file offsets, and sizes. Look for `.text` (your compiled code), `.rodata` (your string literals), and `.bss` (zero-initialized globals).
+
+### `objdump -d` — disassemble `.text`
+
+```bash
+objdump -d ./str
+```
+
+Disassembles the `.text` section to x86 assembly. You'll see the generated instructions for `main`, including the `call strcpy@plt` that copies the buffer.
+
+<Tip>
+Use `-M intel` to switch from AT&T syntax (default on Linux) to Intel syntax. Intel syntax is easier to read: `mov rdi, rax` instead of `mov %rax, %rdi`. Most RE tools and tutorials use Intel syntax.
+
+```bash
+objdump -d -M intel ./str
+```
+</Tip>
+
+### `nm` — list symbols
+
+```bash
+nm ./str
+```
+
+Lists all symbols in the binary with their addresses and types. A `T` prefix means the symbol is in the `.text` section (a function). With debug symbols present (`not stripped`), you'll see `main` and any other functions you defined.
+
+On a stripped binary, `nm` returns nothing useful — symbol names have been removed.
+
+## Stripped vs. not stripped
+
+Compiling with `-g` produces a binary that is "not stripped" — the symbol table and DWARF debug sections are intact.
+
+```bash
+# Not stripped (with -g)
+gcc -g -O0 str.c -o str_debug
+nm str_debug | grep main
+# 0000000000001169 T main
+
+# Strip the binary manually
+strip str_debug -o str_stripped
+nm str_stripped | grep main
+# (no output — symbol removed)
+```
+
+Production binaries are almost always stripped to reduce size and make RE harder. When you analyze a stripped binary, you lose function names — you see `sub_401169` instead of `main`. You reconstruct the structure from control flow, imports, and string references.
+
+Your own programs compiled with `gcc -g` are always not stripped, which is why `gdb` can tell you "you're on line 9 of str.c" — it's reading that information directly from the binary.
+
+## The ELF header parser project
+
+Project 7 in this curriculum has you write a C program that opens an ELF binary with `fopen`, reads the first 64 bytes into an `Elf64_Ehdr` struct, and prints the same fields you see in `readelf -h` output.
+
+The struct is defined in `<elf.h>`:
+
+```c
+#include <elf.h>
+#include <stdio.h>
+#include <fcntl.h>
+
+int main(int argc, char *argv[]) {
+    FILE *f = fopen(argv[1], "rb");
+    Elf64_Ehdr header;
+    fread(&header, sizeof(header), 1, f);
+
+    printf("Magic:       %02x %02x %02x %02x\n",
+           header.e_ident[0], header.e_ident[1],
+           header.e_ident[2], header.e_ident[3]);
+    printf("Entry point: 0x%lx\n", header.e_entry);
+    printf("Sections:    %d\n", header.e_shnum);
+
+    fclose(f);
+    return 0;
+}
+```
+
+Run it against any compiled binary and compare with `readelf -h`. This is how `readelf` itself works — it's a C program reading the same struct.
+
+## Putting it together
+
+The workflow for analyzing any ELF binary follows a fixed sequence:
+
+1. `file ./binary` — confirm it's ELF, check architecture and stripped status
+2. `strings ./binary` — extract string literals, find format strings and hardcoded values
+3. `readelf -h ./binary` — get entry point and section count
+4. `readelf -S ./binary` — map section names to offsets and sizes
+5. `nm ./binary` — list symbols if not stripped
+6. `objdump -d -M intel ./binary` — disassemble `.text`
+7. `gdb ./binary` — dynamic analysis: set breakpoints, step through execution, inspect memory
+
+Every step after `file` builds on the structure you learn here. The `.text` section `objdump` disassembles is the same section `readelf -S` lists. The entry point `readelf -h` shows is the first address `gdb` hits before `main`. It's all one binary, viewed through different lenses.

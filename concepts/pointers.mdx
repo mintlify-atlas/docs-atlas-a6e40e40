@@ -1,0 +1,147 @@
+---
+title: "Pointer Fundamentals"
+description: "Declare, dereference, and use pointer arithmetic — the core skill for reading assembly and navigating memory"
+---
+
+A pointer is a variable that stores a memory address. Instead of holding a value like `42`, it holds the location in memory where `42` lives. Nearly everything interesting in C — dynamic memory, function arguments, arrays, strings — is accessed through pointers. In assembly, every memory access is essentially a pointer operation.
+
+## What a pointer is
+
+When you declare `int x = 42`, the compiler allocates 4 bytes somewhere in memory and writes `42` into them. A pointer to `x` stores the address of those 4 bytes.
+
+```c
+int x = 42;
+int *p = &x;
+```
+
+- `&x` is the **address-of** operator — it gives you the memory address where `x` lives.
+- `int *p` declares a pointer to an `int`. `p` now holds the address of `x`.
+- `*p` is the **dereference** operator — it follows the address and gives you the value stored there.
+
+## Modifying a value through a pointer
+
+```c
+#include <stdio.h>
+
+int main()
+{
+    int x = 42;
+    int *p = &x;
+
+    printf("Before: %d\n", *p);   // prints 42
+
+    // change the value through the pointer
+    *p = 32;
+    printf("After: %d\n", *p);    // prints 32
+
+    return 0;
+}
+```
+
+Writing `*p = 32` doesn't change `p` (the address stays the same). It changes the value at that address — which is `x`. After this, `x` is also 32.
+
+### `&` vs `*` at a glance
+
+| Operator | Name         | What it does                                 |
+| -------- | ------------ | -------------------------------------------- |
+| `&x`     | Address-of   | Returns the memory address where `x` lives   |
+| `*p`     | Dereference  | Returns the value at the address stored in `p` |
+
+## Pointer arithmetic
+
+When you add 1 to a pointer, it doesn't move 1 byte forward — it moves forward by `sizeof(type)` bytes. For an `int *`, that's 4 bytes. For a `char *`, it's 1 byte.
+
+```c
+#include <stdio.h>
+
+int main()
+{
+    int arr[] = {10, 20, 30};
+
+    int *p = arr;
+    printf("%d \n", *p);       // 10 — arr[0]
+    printf("%d \n", *(p + 1)); // 20 — arr[1], 4 bytes forward
+    printf("%d \n", *(p + 2)); // 30 — arr[2], 8 bytes forward
+
+    return 0;
+}
+```
+
+`p + 1` moves the pointer to the next `int` in memory. On a 64-bit system, you can verify this:
+
+```c
+int x = 42;
+int *p = &x;
+printf("%ld\n", (long)(p + 1) - (long)p);  // prints 4
+```
+
+In assembly, pointer arithmetic appears as `lea` (load effective address) or simple `add` instructions. When you see `mov eax, [rbx + 4]`, that's `*(p + 1)` for an int pointer.
+
+## NULL pointer
+
+A NULL pointer holds the address `0`, which is never a valid memory address for program data. You use NULL to signal "this pointer doesn't point to anything yet":
+
+```c
+int *p = NULL;
+```
+
+<Warning>
+**Never dereference a NULL pointer.** If you do, the program receives a segmentation fault (`SIGSEGV`) and crashes immediately. In a debug build with `gcc -g`, gdb will tell you exactly which line caused the fault. In a release binary, it's an instant crash with no useful message.
+
+```c
+int *p = NULL;
+*p = 32;  // CRASH — writes to address 0
+printf("After Setting to NULL: %d\n", *p);  // never reached
+```
+
+This is one of the most common bugs in C. Always check that a pointer is non-NULL before dereferencing it.
+</Warning>
+
+## Array iteration with a pointer
+
+An array name in C acts like a pointer to its first element. You can assign it to a pointer and walk the array using arithmetic:
+
+```c
+#include <stdio.h>
+
+int main()
+{
+    int arr[] = {10, 20, 30};
+
+    int *p = arr;       // p points to arr[0]
+    printf("%d \n", *p);       // 10
+    printf("%d \n", *(p + 1)); // 20
+    printf("%d \n", *(p + 2)); // 30
+
+    return 0;
+}
+```
+
+You can also increment `p` in a loop:
+
+```c
+int *p = arr;
+for (int i = 0; i < 3; i++) {
+    printf("%d\n", *p);
+    p++;
+}
+```
+
+Each `p++` advances the pointer by 4 bytes (one `int`), landing on the next element.
+
+## Why pointers matter for reverse engineering
+
+<CardGroup cols={2}>
+  <Card title="Memory addresses in assembly" icon="microchip">
+    Every memory reference in x86 assembly — `[rsp + 8]`, `[rax]`, `[rbx + rcx*4]` — is pointer arithmetic. Understanding how `p + i` works in C makes these addressing modes readable.
+  </Card>
+  <Card title="Stack and heap navigation" icon="layer-group">
+    Local variables live on the stack (addressed relative to `rsp` or `rbp`). Heap allocations are accessed through pointers returned by `malloc`. Both are raw addresses at the assembly level.
+  </Card>
+  <Card title="Reading raw memory" icon="magnifying-glass">
+    Tools like `gdb` let you read memory at any address: `x/4xw 0x7fffffffe000`. Knowing pointer sizes (8 bytes on 64-bit) and type sizes tells you how to interpret the raw bytes.
+  </Card>
+  <Card title="Function arguments" icon="arrow-right-arrow-left">
+    When a function takes a pointer argument, you can modify the caller's data. In assembly, you'll see the address being passed in a register (e.g., `rdi`) rather than the value itself.
+  </Card>
+</CardGroup>

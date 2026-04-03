@@ -1,0 +1,178 @@
+---
+title: "Buffer Overflow"
+description: "How buffer overflows happen in C, their security implications, and how to prevent them"
+---
+
+A buffer overflow happens when you write more data into a fixed-size buffer than the buffer can hold. The extra bytes overwrite whatever is adjacent in memory — and on the stack, that means you can corrupt saved registers, return addresses, and other local variables.
+
+Buffer overflows are not theoretical. They are one of the most exploited vulnerability classes in the history of software — from the Morris Worm in 1988 to modern CVEs in production systems.
+
+## The classic example
+
+This is `str.c` from day 6:
+
+```c
+#include <stdio.h>
+#include <string.h>
+
+int main()
+{
+    char source[] = "Njox";
+    char destinaton[2];
+
+    strcpy(destinaton, source);
+
+    // print source string
+    printf("Source string: %s\n", source);
+
+    // print destination string
+    printf("Destination string: %s\n", destinaton);
+
+    printf("Size of destination: %zu\n", sizeof(destinaton));
+
+    return 0;
+}
+```
+
+`source` is 5 bytes: `'N'`, `'j'`, `'o'`, `'x'`, `'\0'`. `destinaton` is declared as `char destinaton[2]` — only 2 bytes. `strcpy` copies all 5 bytes into a 2-byte buffer without checking the size. The 3 extra bytes (`'o'`, `'x'`, `'\0'`) go into memory that belongs to something else on the stack.
+
+<Warning>
+`strcpy` performs no bounds checking. It copies bytes until it hits a null terminator (`\0`), regardless of how large the destination buffer is. Never use `strcpy` in production code. Use `strncpy` with an explicit size limit, or `snprintf` for formatted output.
+</Warning>
+
+## What actually happens on the stack
+
+When `main` is called, the compiler allocates a stack frame. Both `source` and `destinaton` are local variables sitting in that frame, adjacent in memory. The layout looks roughly like this:
+
+```
+High address
+┌─────────────────┐
+│  saved rbp      │  ← frame pointer
+├─────────────────┤
+│  source[4] '\0' │
+│  source[3] 'x'  │
+│  source[2] 'o'  │
+│  source[1] 'j'  │
+│  source[0] 'N'  │
+├─────────────────┤
+│  destinaton[1]  │  ← 2-byte buffer
+│  destinaton[0]  │
+├─────────────────┤
+│  return address │  ← where execution resumes after main returns
+└─────────────────┘
+Low address
+```
+
+Writing 5 bytes into a 2-byte buffer overwrites `destinaton[2]` and `destinaton[3]` — bytes that belong to either `source` or the saved frame pointer, depending on compiler layout. In a more targeted exploit, the overflow reaches the return address: the attacker writes the address of shellcode, and when the function returns, execution jumps there instead of back to the caller.
+
+## Compile and observe
+
+Build the program and run it:
+
+```bash
+gcc str.c -o str && ./str
+```
+
+On many systems without stack protector, you'll see:
+
+```
+Source string: Njox
+Destination string: Njox
+Size of destination: 2
+```
+
+The program appears to work — but the output is misleading. `destinaton` reports a size of 2, yet it printed 5 characters. The extra bytes were silently written into adjacent memory. This is undefined behavior: sometimes it crashes, sometimes it corrupts data quietly, and sometimes it produces the "right" output while corrupting something you won't notice until later.
+
+## Stack protector: your first line of defense
+
+GCC's stack protector inserts a canary value between local buffers and the saved return address. Before the function returns, it checks that the canary is unchanged. If it has been overwritten, the program aborts immediately.
+
+<Note>
+The stack protector catches overflows that reach the canary. It does not catch all overflows — an attacker who overwrites only adjacent local variables (not the canary) can still corrupt program state without triggering a crash.
+</Note>
+
+Compare the two compilation modes:
+
+**With stack protector (default on most Linux systems):**
+
+```bash
+gcc -fstack-protector str.c -o str_protected && ./str_protected
+```
+
+```
+*** stack smashing detected ***: terminated
+Aborted (core dumped)
+```
+
+The program aborts the moment the overflow is detected. This is the correct behavior — it prevents the corrupted return address from being used.
+
+**Without stack protector:**
+
+```bash
+gcc -fno-stack-protector str.c -o str_unprotected && ./str_unprotected
+```
+
+No abort. The overflow happens silently. Adjacent memory is corrupted. You may not see any visible effect — or the program may crash in a completely different place, making the root cause hard to find.
+
+## Safe alternatives
+
+Replace `strcpy` with size-bounded alternatives:
+
+**`strncpy` with explicit null termination:**
+
+```c
+char dest[2];
+strncpy(dest, source, sizeof(dest) - 1);
+dest[sizeof(dest) - 1] = '\0';
+```
+
+`strncpy` copies at most `n` bytes. The `-1` leaves room for the null terminator, which you must add manually — `strncpy` does not guarantee null termination when the source is longer than `n`.
+
+**`fgets` for user input:**
+
+```c
+char jina[10];
+fgets(jina, sizeof(jina), stdin);
+```
+
+`fgets` reads at most `sizeof(buf) - 1` characters and always null-terminates. This is the safe way to read a line of input. See the `fget.c` example from day 6:
+
+```c
+#include <stdio.h>
+
+int main()
+{
+    char jina[10];
+    printf("Enter your name: ");
+    fgets(jina, sizeof(jina), stdin);
+    printf("Jambo: %s", jina);
+    return 0;
+}
+```
+
+**`snprintf` for formatted strings:**
+
+```c
+char buf[32];
+snprintf(buf, sizeof(buf), "Hello, %s", name);
+```
+
+`snprintf` writes at most `n - 1` characters and always null-terminates. Use it any time you are building a string from format specifiers.
+
+## The vulnerability in context
+
+Stack-based buffer overflows are the archetypal memory safety vulnerability. They appear in:
+
+- CVE-1999-0046 (rlogin), CVE-2021-3156 (sudo heap overflow), and thousands more
+- Malware that exploits unpatched software to gain code execution
+- CTF challenges at every skill level — a basic `ret2win` overflow is often the first pwn challenge
+
+Understanding how `strcpy` corrupts the stack is the prerequisite for understanding every technique that builds on it: stack canary bypasses, return-oriented programming (ROP), and heap exploitation.
+
+The comment at the bottom of `str.c` says it directly:
+
+```c
+// use strncpy carefully, or better, snprintf/fgets depending on the case
+```
+
+That one line is the entire lesson.

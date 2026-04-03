@@ -1,122 +1,108 @@
 {
   "$schema": "https://mintlify.com/docs.json",
-  "theme": "mint",
-  "name": "Mint Starter Kit",
+  "name": "C Programming: Security & Reverse Engineering Track",
+  "theme": "aspen",
   "colors": {
-    "primary": "#16A34A",
-    "light": "#07C983",
-    "dark": "#15803D"
+    "primary": "#1a1a2e",
+    "light": "#16213e",
+    "dark": "#0f3460"
   },
-  "favicon": "/favicon.svg",
+  "navbar": {
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/Njox99/C"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/Njox99/C"
+    }
+  },
   "navigation": {
     "tabs": [
       {
-        "tab": "Guides",
+        "tab": "Learn",
         "groups": [
           {
-            "group": "Getting started",
+            "group": "Getting Started",
             "pages": [
-              "index",
-              "quickstart",
-              "development"
+              "introduction",
+              "setup",
+              "roadmap"
             ]
           },
           {
-            "group": "Customization",
+            "group": "Core C Concepts",
             "pages": [
-              "essentials/settings",
-              "essentials/navigation"
+              "concepts/data-types",
+              "concepts/bitwise-operators",
+              "concepts/pointers",
+              "concepts/double-pointers-arrays",
+              "concepts/strings-buffers",
+              "concepts/functions"
             ]
           },
           {
-            "group": "Writing content",
+            "group": "Security & Reverse Engineering",
             "pages": [
-              "essentials/markdown",
-              "essentials/code",
-              "essentials/images",
-              "essentials/reusable-snippets"
-            ]
-          },
-          {
-            "group": "AI tools",
-            "pages": [
-              "ai-tools/cursor",
-              "ai-tools/claude-code",
-              "ai-tools/windsurf"
+              "security/overview",
+              "security/buffer-overflow",
+              "security/memory-inspection",
+              "security/elf-binaries"
             ]
           }
         ]
       },
       {
-        "tab": "API reference",
+        "tab": "Projects",
         "groups": [
           {
-            "group": "API documentation",
+            "group": "Beginner Projects",
             "pages": [
-              "api-reference/introduction"
+              "projects/binary-converter",
+              "projects/bitwise-flag-system",
+              "projects/data-type-inspector"
             ]
           },
           {
-            "group": "Endpoint examples",
+            "group": "Intermediate Projects",
             "pages": [
-              "api-reference/endpoint/get",
-              "api-reference/endpoint/create",
-              "api-reference/endpoint/delete",
-              "api-reference/endpoint/webhook"
+              "projects/strings-command",
+              "projects/xor-encryptor",
+              "projects/memory-scanner"
+            ]
+          },
+          {
+            "group": "Advanced Projects",
+            "pages": [
+              "projects/elf-header-parser",
+              "projects/simple-disassembler",
+              "projects/password-crackme",
+              "projects/function-call-tracer"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Reference",
+        "groups": [
+          {
+            "group": "Practice Questions",
+            "pages": [
+              "reference/questions-day1-day3",
+              "reference/questions-day4-day7",
+              "reference/re-challenges"
+            ]
+          },
+          {
+            "group": "Tools & Resources",
+            "pages": [
+              "reference/gcc-flags",
+              "reference/re-tools"
             ]
           }
         ]
       }
-    ],
-    "global": {
-      "anchors": [
-        {
-          "anchor": "Documentation",
-          "href": "https://mintlify.com/docs",
-          "icon": "book-open-cover"
-        },
-        {
-          "anchor": "Blog",
-          "href": "https://mintlify.com/blog",
-          "icon": "newspaper"
-        }
-      ]
-    }
-  },
-  "logo": {
-    "light": "/logo/light.svg",
-    "dark": "/logo/dark.svg"
-  },
-  "navbar": {
-    "links": [
-      {
-        "label": "Support",
-        "href": "mailto:hi@mintlify.com"
-      }
-    ],
-    "primary": {
-      "type": "button",
-      "label": "Dashboard",
-      "href": "https://dashboard.mintlify.com"
-    }
-  },
-  "contextual": {
-    "options": [
-     "copy",
-     "view",
-     "chatgpt",
-     "claude",
-     "perplexity",
-     "mcp",
-     "cursor",
-     "vscode"
-   ]
-  },
-  "footer": {
-    "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
-    }
+    ]
   }
 }

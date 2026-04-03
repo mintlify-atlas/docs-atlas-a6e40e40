@@ -1,0 +1,254 @@
+---
+title: 'Project 8: Simple Disassembler (x86)'
+description: 'Read the .text section of an ELF binary and decode basic x86 instructions — like a minimal objdump'
+keywords: ['disassembler', 'x86', 'opcodes', 'ELF', '.text section', 'objdump', 'reverse engineering', 'C programming']
+---
+
+## Overview
+
+You extend the ELF parser from Project 7 to locate the `.text` section of a binary, read its raw bytes, and decode a subset of x86 instructions — printing each one with its address, hex bytes, and mnemonic, just like `objdump -d` does.
+
+This project connects C directly to assembly. When you finish, you will understand why a disassembler is not magic: it is a loop over bytes with a giant switch statement.
+
+<CardGroup cols={2}>
+  <Card title="Skills practised" icon="code">
+    ELF section headers, pointer arithmetic over raw byte arrays, fixed-width integer casts, variable-length instruction decoding
+  </Card>
+  <Card title="What you produce" icon="terminal">
+    A CLI tool that prints address + hex opcode + mnemonic for every instruction it recognises in the `.text` section
+  </Card>
+</CardGroup>
+
+---
+
+## x86 opcodes to recognise
+
+x86 uses variable-length encoding: some instructions are 1 byte, some are 5, and real ones can be up to 15. Your decoder handles a useful starter set:
+
+| Opcode | Mnemonic | Length | Description |
+|--------|----------|--------|-------------|
+| `0x90` | `nop` | 1 | No operation |
+| `0x50`–`0x57` | `push reg` | 1 | Push register (rax–rdi) |
+| `0x58`–`0x5f` | `pop reg` | 1 | Pop register (rax–rdi) |
+| `0xc3` | `ret` | 1 | Return from function |
+| `0xe8` | `call rel32` | 5 | Call relative address (4-byte operand follows) |
+| `0x55` | `push rbp` | 1 | Common function prologue byte |
+| `0x48 0x89 0xe5` | `mov rbp, rsp` | 3 | REX-prefixed function prologue |
+
+<Note>
+Real disassemblers like Capstone, IDA, and Ghidra handle the full x86 encoding table including REX prefixes, ModRM bytes, SIB bytes, and multi-byte escape sequences. This starter decoder handles only single-byte and a few common multi-byte cases — which is still enough to recognise function prologues and returns in most binaries.
+</Note>
+
+---
+
+## How the approach works
+
+1. Open the binary and read the ELF header exactly as you did in Project 7.
+2. Seek to the section header table and load all section headers into memory.
+3. Find the section name string table (using `e_shstrndx`) so you can compare section names.
+4. Walk the section headers until you find the one whose name is `.text`.
+5. Read the `.text` bytes into a buffer.
+6. Run the decode loop over the buffer, printing each instruction.
+
+---
+
+## Sample output format
+
+Your tool should produce output like `objdump -d -M intel`:
+
+```
+0x401000: 55           push rbp
+0x401001: 48 89 e5     mov rbp, rsp
+0x401004: 90           nop
+0x401005: c3           ret
+0x401006: e8 f5 ff ff ff  call +0xfffffff5
+```
+
+---
+
+## The core decode loop
+
+The heart of the disassembler is a function that receives a pointer to the code bytes, the length of the section, and the virtual base address of the section:
+
+```c
+#include <stdint.h>
+#include <stdio.h>
+
+void disassemble(uint8_t *code, size_t len, uint64_t base_addr) {
+    size_t i = 0;
+    while (i < len) {
+        printf("0x%lx: %02x  ", base_addr + i, code[i]);
+        switch (code[i]) {
+            case 0x90:
+                printf("nop\n");
+                i++;
+                break;
+            case 0xc3:
+                printf("ret\n");
+                i++;
+                break;
+            case 0x55:
+                printf("push rbp\n");
+                i++;
+                break;
+            case 0xe8:
+                /* call has a 4-byte signed relative offset after the opcode */
+                if (i + 4 < len)
+                    printf("call +0x%x\n", *(int32_t *)&code[i + 1]);
+                else
+                    printf("call (truncated)\n");
+                i += 5;
+                break;
+            default:
+                /* REX prefix for mov rbp, rsp */
+                if (code[i] == 0x48 && i + 2 < len &&
+                    code[i + 1] == 0x89 && code[i + 2] == 0xe5) {
+                    printf("48 89 e5  mov rbp, rsp\n");
+                    i += 3;
+                } else if (code[i] >= 0x50 && code[i] <= 0x57) {
+                    printf("push reg(%d)\n", code[i] - 0x50);
+                    i++;
+                } else if (code[i] >= 0x58 && code[i] <= 0x5f) {
+                    printf("pop reg(%d)\n", code[i] - 0x58);
+                    i++;
+                } else {
+                    printf("(unknown)\n");
+                    i++;
+                }
+                break;
+        }
+    }
+}
+```
+
+The `*(int32_t *)&code[i+1]` cast reads 4 bytes starting at `i+1` as a signed 32-bit integer. This is exactly how the CPU interprets the `call` operand — a relative offset from the byte after the instruction.
+
+---
+
+## Build the project
+
+<Steps>
+  <Step title="Copy your ELF header code from Project 7">
+    Start from `elf_parser.c`. You already have the `Elf64_Ehdr` struct. Now add the section header struct:
+
+    ```c
+    typedef struct {
+        uint32_t sh_name;       // Offset into section name string table
+        uint32_t sh_type;       // Section type
+        uint64_t sh_flags;      // Section flags
+        uint64_t sh_addr;       // Virtual address in memory
+        uint64_t sh_offset;     // Offset in file
+        uint64_t sh_size;       // Section size in bytes
+        uint32_t sh_link;
+        uint32_t sh_info;
+        uint64_t sh_addralign;
+        uint64_t sh_entsize;
+    } Elf64_Shdr;
+    ```
+  </Step>
+
+  <Step title="Load all section headers">
+    After reading the ELF header, seek to the section header table and read all entries:
+
+    ```c
+    Elf64_Shdr *shdrs = malloc(hdr.e_shnum * sizeof(Elf64_Shdr));
+    fseek(fp, hdr.e_shoff, SEEK_SET);
+    fread(shdrs, sizeof(Elf64_Shdr), hdr.e_shnum, fp);
+    ```
+  </Step>
+
+  <Step title="Read the section name string table">
+    The string table section is at index `hdr.e_shstrndx`. Load its contents into a buffer so you can look up section names by their `sh_name` offset:
+
+    ```c
+    Elf64_Shdr *shstrtab = &shdrs[hdr.e_shstrndx];
+    char *names = malloc(shstrtab->sh_size);
+    fseek(fp, shstrtab->sh_offset, SEEK_SET);
+    fread(names, 1, shstrtab->sh_size, fp);
+    ```
+
+    Now `names + shdrs[i].sh_name` gives you the name string for section `i`.
+  </Step>
+
+  <Step title="Find and read .text">
+    Walk the section headers until you find `.text`:
+
+    ```c
+    uint8_t *text_buf = NULL;
+    uint64_t text_addr = 0;
+    size_t   text_size = 0;
+
+    for (int i = 0; i < hdr.e_shnum; i++) {
+        if (strcmp(names + shdrs[i].sh_name, ".text") == 0) {
+            text_size = shdrs[i].sh_size;
+            text_addr = shdrs[i].sh_addr;
+            text_buf  = malloc(text_size);
+            fseek(fp, shdrs[i].sh_offset, SEEK_SET);
+            fread(text_buf, 1, text_size, fp);
+            break;
+        }
+    }
+    ```
+  </Step>
+
+  <Step title="Run the decode loop">
+    Pass the buffer to `disassemble`:
+
+    ```c
+    if (text_buf)
+        disassemble(text_buf, text_size, text_addr);
+    else
+        fprintf(stderr, "No .text section found\n");
+    ```
+  </Step>
+
+  <Step title="Compile and compare with objdump">
+    ```bash
+    gcc -Wall -Wextra -g disasm.c -o disasm
+    ./disasm ./disasm
+    ```
+
+    Then compare with the real tool:
+
+    ```bash
+    objdump -d -M intel ./disasm
+    ```
+
+    You should see matching addresses and matching mnemonics for the instructions your decoder handles. Unrecognised bytes show as `(unknown)`.
+  </Step>
+</Steps>
+
+---
+
+## Comparing your output with objdump
+
+```bash
+objdump -d -M intel ./disasm | head -30
+```
+
+Look for the `<main>` function label. The first two instructions of almost every compiled C function are:
+
+```
+push rbp          ; save caller's base pointer
+mov rbp, rsp      ; set up new stack frame
+```
+
+Your decoder outputs exactly these for `0x55` and `0x48 0x89 0xe5`. If they match, your struct layout and file offsets are correct.
+
+<Tip>
+Compile your target with `-fno-pie -no-pie` to get fixed addresses instead of position-independent offsets. This makes the addresses in your output directly comparable to `objdump -d` without relocation adjustments.
+
+```bash
+gcc -fno-pie -no-pie -Wall -g target.c -o target_nopie
+./disasm ./target_nopie
+objdump -d -M intel ./target_nopie
+```
+</Tip>
+
+---
+
+## Reverse engineering connection
+
+Every instruction your day7 `main.c` compiles to is in the `.text` section you just parsed. When you ran `objdump -d` on a three-function program in the Day 7 questions, you were looking at exactly this section — just formatted by a tool that handles all 1000+ x86 opcodes instead of a dozen. Your decoder does the same thing at the conceptual level.
+
+From here, the next step is reading a proper disassembly library like [Capstone](https://www.capstone-engine.org/) to handle the full x86 encoding table — but the loop structure and ELF parsing stay identical.

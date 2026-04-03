@@ -1,0 +1,798 @@
+---
+title: "Practice Questions: Days 4–7"
+description: "Theory and practical exercises for pointers, double pointers, strings, and functions"
+---
+
+## Day 4 — Pointers Fundamentals
+
+<AccordionGroup>
+  <Accordion title="Theory questions">
+    <Accordion title="1. What is the difference between &x and *p?">
+      - `&x` — the **address-of** operator. It returns the memory address where variable `x` is stored. You use `&` to create a pointer.
+      - `*p` — the **dereference** operator. It follows a pointer `p` to the memory address it holds, and reads or writes the value there.
+
+      ```c
+      int x = 42;
+      int *p = &x;   // p holds the address of x
+      printf("%d\n", *p);  // dereference p to get 42
+      ```
+
+      **The user's answer:**
+      > `&` stores the memory address of the variable and `*` stores the value of the pointer variable.
+    </Accordion>
+
+    <Accordion title="2. If int *p = &x, what does p hold vs what does *p hold?">
+      - `p` holds the **memory address** of `x` (e.g., `0x7ffee1234abc`)
+      - `*p` holds the **value** at that address (e.g., `42`)
+
+      Think of `p` as a street address written on paper. `*p` is what you find when you go to that address.
+
+      **The user's answer:**
+      > `p` holds the memory location of `x` while `*p` stores the value of the variable. ✓
+    </Accordion>
+
+    <Accordion title="3. What happens if you dereference a NULL pointer?">
+      Dereferencing `NULL` (`0x0`) causes a **segmentation fault** — the OS kills your process because you tried to access memory address 0, which is not mapped to your process.
+
+      ```c
+      int *p = NULL;
+      printf("%d\n", *p);  // SIGSEGV — segfault
+      ```
+
+      In RE and exploitation, a null pointer dereference is a common vulnerability. On some systems, if the attacker can map memory at address 0 (`mmap(0, ...)`), they can control what is read/written there and turn a null deref into arbitrary code execution.
+    </Accordion>
+
+    <Accordion title="4. What is pointer arithmetic — what does p+1 actually add in bytes?">
+      `p + 1` adds `sizeof(*p)` bytes to the address, not 1 byte. The compiler scales the offset by the type size.
+
+      - If `p` is `int *` (4 bytes): `p + 1` adds 4 bytes
+      - If `p` is `char *` (1 byte): `p + 1` adds 1 byte
+      - If `p` is `double *` (8 bytes): `p + 1` adds 8 bytes
+
+      This is how array indexing works: `arr[i]` is exactly `*(arr + i)`, and the compiler multiplies `i` by the element size automatically.
+
+      **The user's answer:**
+      > Pointer arithmetic is the operation of adding a value into the pointer and `p + 1` moves the pointer one step based on the size of the variable. ✓
+    </Accordion>
+
+    <Accordion title="5. Why do pointers matter in reverse engineering?">
+      In RE, everything is memory. Understanding pointers lets you:
+
+      - **Read the stack** — function arguments, local variables, and the return address are all accessed via pointer-relative addressing (`rbp - 8`, etc.)
+      - **Understand the heap** — `malloc`/`free` chains, linked lists, and vtable pointers are all pointer structures
+      - **Follow function pointers** — `call [rax]` means "call the function whose address is in rax" — a function pointer
+      - **Spot vulnerabilities** — buffer overflows overwrite pointers on the stack, use-after-free corrupts heap pointers
+      - **Understand calling conventions** — arguments are passed in registers or on the stack as pointer-sized values
+
+      **The user's answer:**
+      > Pointers matter because it helps to get the memory location of the variables into the system, also helps to get the memory location of the variable based on variable. ✓ (partially — the RE context goes deeper)
+    </Accordion>
+  </Accordion>
+
+  <Accordion title="Practical exercises">
+    <Accordion title="1. Declare an int, create a pointer, modify through the pointer, print value and address.">
+      ```c
+      #include <stdio.h>
+
+      int main()
+      {
+          int x = 10;
+          int *p = &x;
+
+          printf("Value of x:   %d\n", x);
+          printf("Address of x: %p\n", (void *)p);
+
+          *p = 99;  // modify x through the pointer
+
+          printf("After *p=99, x = %d\n", x);
+
+          return 0;
+      }
+      ```
+    </Accordion>
+
+    <Accordion title="2. Iterate over int arr[] = {10,20,30,40,50} using a pointer (not arr[i]).">
+      ```c
+      #include <stdio.h>
+
+      int main()
+      {
+          int arr[] = {10, 20, 30, 40, 50};
+          int *p = arr;  // arr decays to a pointer to its first element
+
+          for (int i = 0; i < 5; i++) {
+              printf("%d\n", *(p + i));
+          }
+
+          return 0;
+      }
+      ```
+    </Accordion>
+
+    <Accordion title="3. Write a void swap(int *a, int *b) function.">
+      ```c
+      #include <stdio.h>
+
+      void swap(int *a, int *b)
+      {
+          int temp = *a;
+          *a = *b;
+          *b = temp;
+      }
+
+      int main()
+      {
+          int x = 5, y = 10;
+          printf("Before: x=%d, y=%d\n", x, y);
+          swap(&x, &y);
+          printf("After:  x=%d, y=%d\n", x, y);
+          return 0;
+      }
+      ```
+    </Accordion>
+
+    <Accordion title="4. What does this print?">
+      ```c
+      int x = 42;
+      int *p = &x;
+      printf("%ld\n", (long)(p + 1) - (long)p);
+      ```
+
+      **Answer: `4`**
+
+      `p` is an `int *`. `p + 1` advances by `sizeof(int)` = 4 bytes. The difference between consecutive `int` pointer values is always 4 (on a 64-bit system). This confirms that pointer arithmetic is scaled by the type size, not by 1.
+    </Accordion>
+
+    <Accordion title="5. Print the address of each element in an array. Verify the difference matches sizeof(int).">
+      ```c
+      #include <stdio.h>
+
+      int main()
+      {
+          int arr[] = {10, 20, 30, 40, 50};
+
+          for (int i = 0; i < 5; i++) {
+              printf("arr[%d] = %d  address = %p\n", i, arr[i], (void *)&arr[i]);
+          }
+
+          printf("\nDifference between consecutive elements: %zu bytes\n",
+                 (size_t)((void *)&arr[1] - (void *)&arr[0]));
+          printf("sizeof(int) = %zu\n", sizeof(int));
+
+          return 0;
+      }
+      ```
+    </Accordion>
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Day 5 — Double Pointers & Arrays
+
+<AccordionGroup>
+  <Accordion title="Theory questions">
+    <Accordion title="1. What is a pointer to a pointer? Draw a diagram of x, *p, and **pp.">
+      A double pointer stores the **address of a pointer**, which in turn stores the address of a value.
+
+      ```
+      Memory layout:
+
+      x     (address 0x100) : [ 100 ]
+      p     (address 0x200) : [ 0x100 ]   ← points to x
+      pp    (address 0x300) : [ 0x200 ]   ← points to p
+
+      *p   = value at 0x100 = 100
+      **pp = value at *0x200 = value at 0x100 = 100
+      ```
+
+      Declarations:
+      ```c
+      int x = 100;
+      int *p = &x;
+      int **pp = &p;
+      ```
+    </Accordion>
+
+    <Accordion title="2. Why is arr[i] the same as *(arr + i)?">
+      When you write `arr[i]`, the compiler rewrites it as `*(arr + i)`. Array subscript notation is syntactic sugar for pointer arithmetic plus dereference.
+
+      `arr` decays to a pointer to its first element. `arr + i` advances that pointer by `i * sizeof(element)` bytes. Then `*` dereferences to get the value.
+
+      This means `arr[i]` and `i[arr]` are actually equivalent in C (though you should never write `i[arr]` in real code).
+    </Accordion>
+
+    <Accordion title="3. What is the difference between int *p and int **pp?">
+      | Declaration | Holds | Dereferences to reach value |
+      |---|---|---|
+      | `int *p` | address of an `int` | One dereference: `*p` |
+      | `int **pp` | address of an `int *` (pointer to pointer) | Two dereferences: `**pp` |
+
+      You need two `*` to reach the `int` value through a double pointer.
+    </Accordion>
+
+    <Accordion title="4. When would you use a double pointer in practice?">
+      Common uses:
+
+      - **Modify a pointer from inside a function** — you need `int **ptr` if the function should allocate memory and update the caller's pointer (like `malloc` wrappers)
+      - **Arrays of strings** — `char **argv` is an array of `char *` strings
+      - **2D arrays allocated on the heap** — `int **matrix` is an array of `int *` rows
+      - **Linked list head pointer** — pass `Node **head` to insert at the beginning and update the caller's head
+    </Accordion>
+
+    <Accordion title="5. Can an array name be reassigned like a pointer? Why or why not?">
+      No. An array name is a **constant pointer** — it holds the address of the first element and cannot be changed. It is not an lvalue you can assign to.
+
+      ```c
+      int arr[] = {1, 2, 3};
+      int *p = arr;    // OK: copy the address into a pointer variable
+      arr = p;         // ERROR: cannot assign to an array name
+      arr++;           // ERROR: cannot increment an array name
+      p++;             // OK: p is a regular pointer variable
+      ```
+
+      A separate `int *p = arr` is a pointer variable that you can freely increment and reassign.
+    </Accordion>
+  </Accordion>
+
+  <Accordion title="Practical exercises">
+    <Accordion title="1. Print the value of x=100 using x, *p, and **pp.">
+      ```c
+      #include <stdio.h>
+
+      int main()
+      {
+          int x = 100;
+          int *p = &x;
+          int **pp = &p;
+
+          printf("x    = %d\n", x);
+          printf("*p   = %d\n", *p);
+          printf("**pp = %d\n", **pp);
+
+          printf("\nAddresses:\n");
+          printf("&x  = %p\n", (void *)&x);
+          printf("p   = %p\n", (void *)p);
+          printf("&p  = %p\n", (void *)&p);
+          printf("pp  = %p\n", (void *)pp);
+
+          return 0;
+      }
+      ```
+    </Accordion>
+
+    <Accordion title="2. Write allocate(int **ptr, int value) using malloc.">
+      ```c
+      #include <stdio.h>
+      #include <stdlib.h>
+
+      void allocate(int **ptr, int value)
+      {
+          *ptr = malloc(sizeof(int));
+          if (*ptr == NULL) {
+              fprintf(stderr, "malloc failed\n");
+              exit(1);
+          }
+          **ptr = value;
+      }
+
+      int main()
+      {
+          int *p = NULL;
+          allocate(&p, 42);
+          printf("Value: %d\n", *p);
+          free(p);
+          return 0;
+      }
+      ```
+
+      <Tip>
+        The function takes `int **ptr` — a pointer to the caller's pointer — so it can update what the caller's pointer points to. If it only took `int *ptr`, the update would be local and the caller would still have `NULL`.
+      </Tip>
+    </Accordion>
+
+    <Accordion title="3. Three ways to iterate an array.">
+      ```c
+      #include <stdio.h>
+
+      int main()
+      {
+          int arr[] = {10, 20, 30, 40, 50};
+          int n = 5;
+          int *p;
+
+          // (a) index notation
+          printf("Method (a) - index notation:\n");
+          for (int i = 0; i < n; i++)
+              printf("%d ", arr[i]);
+          printf("\n");
+
+          // (b) pointer arithmetic
+          printf("Method (b) - pointer arithmetic:\n");
+          for (int i = 0; i < n; i++)
+              printf("%d ", *(arr + i));
+          printf("\n");
+
+          // (c) pointer increment
+          printf("Method (c) - pointer p++:\n");
+          for (p = arr; p < arr + n; p++)
+              printf("%d ", *p);
+          printf("\n");
+
+          return 0;
+      }
+      ```
+    </Accordion>
+
+    <Accordion title="4. What does this print?">
+      ```c
+      int arr[] = {1, 2, 3};
+      int *p = arr;
+      p++;
+      printf("%d %d\n", *p, *(p + 1));
+      ```
+
+      **Answer: `2 3`**
+
+      - `p = arr` sets `p` to point at `arr[0]` (value: 1)
+      - `p++` advances `p` to `arr[1]` (value: 2)
+      - `*p` = 2
+      - `*(p + 1)` = value at `arr[2]` = 3
+
+      Output: `2 3`
+    </Accordion>
+
+    <Accordion title="5. Print a 3x3 matrix with int **matrix.">
+      ```c
+      #include <stdio.h>
+      #include <stdlib.h>
+
+      void print_matrix(int **matrix, int rows, int cols)
+      {
+          for (int i = 0; i < rows; i++) {
+              for (int j = 0; j < cols; j++) {
+                  printf("%3d ", matrix[i][j]);
+              }
+              printf("\n");
+          }
+      }
+
+      int main()
+      {
+          int rows = 3, cols = 3;
+
+          // allocate array of row pointers
+          int **matrix = malloc(rows * sizeof(int *));
+          for (int i = 0; i < rows; i++) {
+              matrix[i] = malloc(cols * sizeof(int));
+              for (int j = 0; j < cols; j++) {
+                  matrix[i][j] = i * cols + j + 1;  // fill 1-9
+              }
+          }
+
+          print_matrix(matrix, rows, cols);
+
+          for (int i = 0; i < rows; i++)
+              free(matrix[i]);
+          free(matrix);
+
+          return 0;
+      }
+      ```
+    </Accordion>
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Day 6 — Strings, Buffer Overflow & Safe I/O
+
+<AccordionGroup>
+  <Accordion title="Theory questions">
+    <Accordion title="1. How is a string stored in C? What marks its end?">
+      A C string is an array of `char` values terminated by a **null byte** (`\0`, value 0x00). There is no length field — functions like `strlen`, `strcpy`, and `printf` walk the array byte by byte until they hit `\0`.
+
+      ```c
+      char s[] = "Hello";
+      // Stored as: H e l l o \0
+      //            48 65 6c 6c 6f 00
+      ```
+
+      This is why forgetting the null terminator causes buffer overreads — the function keeps reading past the intended end.
+    </Accordion>
+
+    <Accordion title="2. Why is strcpy dangerous?">
+      `strcpy(dest, src)` copies bytes from `src` to `dest` until it hits `\0` — with **no length check**. If `src` is longer than the `dest` buffer, it writes past the end of the buffer, overwriting adjacent memory.
+
+      What gets overwritten depends on what is adjacent: local variables, saved registers, or the **return address**. Overwriting the return address is a classic stack buffer overflow exploit.
+
+      ```c
+      char buf[8];
+      strcpy(buf, "AAAAAAAAAAAAAAAAAAAAAAAA");  // overflows buf
+      ```
+    </Accordion>
+
+    <Accordion title="3. What is a buffer overflow and why is it critical in security/RE?">
+      A **buffer overflow** occurs when a program writes more data into a buffer than it was allocated to hold. The excess bytes overwrite adjacent memory.
+
+      On the stack, the layout is typically:
+      ```
+      [local variables] [saved rbp] [return address] [arguments]
+      ```
+
+      If you can overflow a local variable far enough to reach the return address and overwrite it with an address of your choice, the function returns to that address — **arbitrary code execution**.
+
+      This is the foundation of:
+      - **Stack smashing** / ret2libc attacks
+      - **ROP chains** (return-oriented programming)
+      - Most classic exploitation techniques you study in CTFs
+    </Accordion>
+
+    <Accordion title="4. What is the difference between fgets and scanf for reading input?">
+      | | `fgets` | `scanf("%s", buf)` |
+      |---|---|---|
+      | Length limit | Yes — you specify the max | No — reads until whitespace, unbounded |
+      | Reads spaces | Yes | No — stops at space |
+      | Newline handling | Keeps `\n` in buffer | Discards `\n` |
+      | Safe for RE demos | Yes | No |
+
+      `fgets(buf, sizeof(buf), stdin)` will never write more than `sizeof(buf) - 1` characters plus a null terminator. `scanf("%s", buf)` has no such limit and is equivalent to `gets()` in terms of overflow risk.
+    </Accordion>
+
+    <Accordion title="5. What do xxd, od, and hd do?">
+      All three print a binary file as human-readable hex:
+
+      - `xxd file` — **canonical hex dump**: address | hex bytes | ASCII. Most common in RE.
+      - `od -An -tx1 file` — **octal dump** in hex mode; no address prefix (`-An`), one byte per field (`-tx1`)
+      - `hd file` — **hex dump** (alias for `hexdump -C` on most systems); same format as xxd
+
+      You use these to:
+      - Find string literals in compiled binaries
+      - Inspect struct layouts in memory
+      - Verify null terminators and padding bytes
+      - Examine file format magic bytes
+    </Accordion>
+  </Accordion>
+
+  <Accordion title="Practical exercises">
+    <Accordion title="1. Read a name with fgets and remove the trailing newline.">
+      ```c
+      #include <stdio.h>
+      #include <string.h>
+
+      int main()
+      {
+          char name[64];
+
+          printf("Enter your name: ");
+          fgets(name, sizeof(name), stdin);
+
+          // fgets keeps the '\n' — remove it
+          size_t len = strlen(name);
+          if (len > 0 && name[len - 1] == '\n')
+              name[len - 1] = '\0';
+
+          printf("Hello, %s!\n", name);
+          return 0;
+      }
+      ```
+
+      <Tip>
+        Always strip the trailing newline after `fgets`. Forgetting it is a common bug — your string will have `\n` embedded and comparisons like `strcmp(name, "Alice")` will fail.
+      </Tip>
+    </Accordion>
+
+    <Accordion title="2. Deliberately cause a buffer overflow — with and without -fstack-protector.">
+      ```c
+      #include <stdio.h>
+      #include <string.h>
+
+      int main()
+      {
+          char buf[8];
+          char overflow[] = "AAAAAAAAAAAAAAAAAAAAAAAAA";  // 25 bytes > 8
+
+          printf("Before strcpy: buf at %p\n", (void *)buf);
+          strcpy(buf, overflow);  // writes 26 bytes (including \0) into buf[8]
+          printf("After strcpy\n");
+
+          return 0;
+      }
+      ```
+
+      Compile and test with two different flag sets:
+
+      ```bash
+      # With stack protector (default)
+      gcc -Wall -g overflow.c -o overflow_protected
+      ./overflow_protected
+      # Output: *** stack smashing detected ***
+
+      # Without stack protector
+      gcc -Wall -g -fno-stack-protector overflow.c -o overflow_unprotected
+      ./overflow_unprotected
+      # Output: Segmentation fault (or silently corrupts memory)
+      ```
+
+      <Warning>
+        With `-fstack-protector`, GCC inserts a **canary** value between local variables and the return address. Before the function returns, it checks whether the canary was modified. If overwritten, it calls `__stack_chk_fail` and aborts. Without the protector, the overflow silently corrupts the return address.
+      </Warning>
+    </Accordion>
+
+    <Accordion title="3. Safe version using strncpy — always null-terminate.">
+      ```c
+      #include <stdio.h>
+      #include <string.h>
+
+      int main()
+      {
+          char buf[8];
+          char src[] = "AAAAAAAAAAAAAAAAAAAAAAAAA";
+
+          strncpy(buf, src, sizeof(buf) - 1);  // copy at most 7 chars
+          buf[sizeof(buf) - 1] = '\0';          // always null-terminate!
+
+          printf("buf = %s\n", buf);
+          return 0;
+      }
+      ```
+
+      <Note>
+        `strncpy` does **not** guarantee null termination if the source is longer than the limit. Always set `buf[n-1] = '\0'` manually. Alternatively, use `strlcpy` (BSD) or `snprintf(buf, sizeof(buf), "%s", src)` which always null-terminates.
+      </Note>
+    </Accordion>
+
+    <Accordion title="4. Print each character's ASCII value in decimal and hex.">
+      ```c
+      #include <stdio.h>
+
+      int main()
+      {
+          char str[] = "Njox";
+
+          for (int i = 0; str[i] != '\0'; i++) {
+              printf("%c -> %d (0x%02x)\n", str[i], (unsigned char)str[i], (unsigned char)str[i]);
+          }
+
+          return 0;
+      }
+      ```
+
+      Expected output:
+      ```
+      N -> 78 (0x4e)
+      j -> 106 (0x6a)
+      o -> 111 (0x6f)
+      x -> 120 (0x78)
+      ```
+    </Accordion>
+
+    <Accordion title="5. Use xxd to inspect your compiled binary and find string literals.">
+      After compiling any program with string literals:
+
+      ```bash
+      gcc -g -o myprog myprog.c
+      xxd myprog | grep -A2 "Hello"
+      ```
+
+      Or dump the `.rodata` section directly with objdump:
+
+      ```bash
+      objdump -s -j .rodata myprog
+      ```
+
+      String literals like `"Hello, world!\n"` live in the `.rodata` (read-only data) section of the ELF binary. You will see the bytes followed by a null terminator `00`.
+    </Accordion>
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Day 7 — Functions
+
+<AccordionGroup>
+  <Accordion title="Theory questions">
+    <Accordion title="1. What is the difference between a function declaration and a definition?">
+      - **Declaration (prototype)** — tells the compiler the function's name, return type, and parameter types. No body. Usually in a header file or at the top of a `.c` file.
+        ```c
+        int power(int base, int exp);  // declaration
+        ```
+      - **Definition** — the actual implementation with a body.
+        ```c
+        int power(int base, int exp) {  // definition
+            int result = 1;
+            for (int i = 0; i < exp; i++) result *= base;
+            return result;
+        }
+        ```
+
+      You need a declaration before you call a function, but the definition can be anywhere (even another `.c` file, linked at link time).
+    </Accordion>
+
+    <Accordion title="2. What does void mean as a return type? As a parameter?">
+      - As a **return type**: `void f()` — the function returns no value. Calling `return;` (no value) is valid inside it.
+      - As a **parameter**: `void f(void)` — the function takes **no** arguments. This is more precise than `f()` in C (which, in old C, means "unknown arguments"). In C++, `f()` and `f(void)` are equivalent, but in C they differ.
+    </Accordion>
+
+    <Accordion title="3. Are arguments passed by value or by reference in C?">
+      C passes arguments **by value** — the function receives a copy of the argument. Modifying the parameter inside the function does not affect the caller's variable.
+
+      To simulate **pass-by-reference**, you pass a pointer:
+      ```c
+      void increment(int *n) { (*n)++; }  // modifies caller's variable
+      int x = 5;
+      increment(&x);  // x is now 6
+      ```
+
+      This is why `swap(int *a, int *b)` works but `swap(int a, int b)` does not — the pointer version reaches back into the caller's stack frame.
+    </Accordion>
+
+    <Accordion title="4. What is the call stack? What happens when a function is called?">
+      The **call stack** is a region of memory that grows downward. Each function call creates a **stack frame** containing:
+
+      1. The function's local variables
+      2. The saved frame pointer (`rbp`)
+      3. The **return address** — where execution continues after the function returns
+
+      When you call `foo()`:
+      1. The return address (next instruction after `call`) is pushed onto the stack
+      2. A new frame is created for `foo`'s locals
+      3. When `foo` hits `return`, it pops the return address and jumps there
+
+      ```
+      Stack (grows down):
+      [ main's frame     ]
+      [ return addr      ]  ← pushed by `call` instruction
+      [ saved rbp        ]  ← saved by callee
+      [ foo's locals     ]  ← foo's stack frame
+      ```
+    </Accordion>
+
+    <Accordion title="5. Why is understanding the call stack essential for reverse engineering?">
+      Nearly everything interesting in RE happens on the call stack:
+
+      - **Buffer overflows** target the return address on the stack
+      - **ROP chains** chain together return addresses to execute arbitrary code
+      - **Stack canaries** are a mitigation that places a sentinel value before the return address
+      - **Calling conventions** define how arguments are passed (registers `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9` on x86-64, then stack)
+      - **gdb** commands like `backtrace` (bt) and `frame N` navigate the call stack to understand program flow
+      - **Prologue/epilogue patterns** — `push rbp; mov rbp, rsp` at the start and `pop rbp; ret` at the end — mark function boundaries in disassembly
+    </Accordion>
+  </Accordion>
+
+  <Accordion title="Practical exercises">
+    <Accordion title="1. Write int power(int base, int exp) using a loop.">
+      ```c
+      #include <stdio.h>
+
+      int power(int base, int exp)
+      {
+          int result = 1;
+          for (int i = 0; i < exp; i++) {
+              result *= base;
+          }
+          return result;
+      }
+
+      int main()
+      {
+          printf("2^10 = %d\n", power(2, 10));
+          printf("3^4  = %d\n", power(3, 4));
+          return 0;
+      }
+      ```
+    </Accordion>
+
+    <Accordion title="2. Write a recursive int factorial(int n) function.">
+      ```c
+      #include <stdio.h>
+
+      int factorial(int n)
+      {
+          if (n <= 1) return 1;
+          return n * factorial(n - 1);
+      }
+
+      int main()
+      {
+          for (int i = 0; i <= 10; i++) {
+              printf("%d! = %d\n", i, factorial(i));
+          }
+          return 0;
+      }
+      ```
+
+      <Tip>
+        In `objdump -d` output, a recursive function calls itself — you will see a `call` instruction whose target address is the function's own entry point. This is a reliable way to identify recursive functions in stripped binaries.
+      </Tip>
+    </Accordion>
+
+    <Accordion title="3. Write your own strlen — a function that takes char * and returns its length.">
+      ```c
+      #include <stdio.h>
+
+      size_t my_strlen(const char *s)
+      {
+          size_t len = 0;
+          while (*s != '\0') {
+              len++;
+              s++;
+          }
+          return len;
+      }
+
+      int main()
+      {
+          char str[] = "Hello, world!";
+          printf("Length: %zu\n", my_strlen(str));
+          return 0;
+      }
+      ```
+    </Accordion>
+
+    <Accordion title="4. Compile a program with 3 functions. Use objdump -d to find them in assembly.">
+      ```c
+      #include <stdio.h>
+
+      void greet(void)    { printf("Hello!\n"); }
+      int double_it(int x){ return x * 2; }
+      int triple_it(int x){ return x * 3; }
+
+      int main()
+      {
+          greet();
+          printf("%d\n", double_it(5));
+          printf("%d\n", triple_it(5));
+          return 0;
+      }
+      ```
+
+      Compile and disassemble:
+
+      ```bash
+      gcc -g -o funcs funcs.c
+      objdump -d -M intel funcs
+      ```
+
+      You will see each function labeled by name (when not stripped):
+      ```
+      00000000004011a0 <greet>:
+        4011a0: push   rbp
+        ...
+
+      00000000004011b0 <double_it>:
+        4011b0: push   rbp
+        ...
+      ```
+
+      <Tip>
+        The pattern `push rbp; mov rbp, rsp` is the standard function prologue. `pop rbp; ret` is the epilogue. Every function boundary starts and ends with these instructions (unless compiled with `-fomit-frame-pointer`).
+      </Tip>
+    </Accordion>
+
+    <Accordion title="5. Function pointer example — declare, store, and call through a pointer.">
+      ```c
+      #include <stdio.h>
+
+      int add(int a, int b) { return a + b; }
+      int sub(int a, int b) { return a - b; }
+
+      int main()
+      {
+          // Declare a function pointer: return type (*name)(param types)
+          int (*op)(int, int);
+
+          op = add;
+          printf("add: %d\n", op(10, 3));  // 13
+
+          op = sub;
+          printf("sub: %d\n", op(10, 3));  // 7
+
+          return 0;
+      }
+      ```
+
+      In disassembly, a function pointer call appears as `call rax` (call through register) instead of `call 0x401234` (direct call). This is a common pattern in C++ vtables, callback systems, and malware dispatch tables.
+    </Accordion>
+  </Accordion>
+</AccordionGroup>

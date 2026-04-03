@@ -1,0 +1,129 @@
+---
+title: "Security & Reverse Engineering Overview"
+description: "How C programming connects to binary analysis, vulnerability research, and reverse engineering"
+---
+
+C sits at the foundation of systems software. Operating systems, firmware, embedded systems, and most malware are written in C. If you want to understand how software works at the lowest level — or how it breaks — C is where you start.
+
+## Why C is the language of security
+
+When you write C, you manage memory directly. You decide where data lives on the stack or heap, how long it persists, and what happens when you write past its boundaries. That same control is what makes C programs vulnerable to exploitation — and what makes them interesting to analyze.
+
+The kernel you're running right now is C. The `libc` your programs link against is C. The ELF binary format your compiled programs produce is defined in C headers. Reverse engineering without understanding C is working with a map you can't read.
+
+## The RE workflow
+
+Every reverse engineering task starts with something you can compile and trace yourself:
+
+```
+Write C  →  Compile  →  Analyze binary
+```
+
+You write a program, compile it, then use RE tools to observe what the compiler actually produced — what instructions it generated, what the stack looks like, how function calls get set up. Once you can follow that process on code you wrote, you can apply the same tools to binaries you didn't write.
+
+## Tools you'll use throughout this track
+
+<CardGroup cols={2}>
+  <Card title="gcc" icon="hammer">
+    Compile with debug symbols and no optimization so assembly stays readable.
+
+    ```bash
+    gcc -g -O0 -Wall str.c -o str
+    ```
+  </Card>
+  <Card title="gdb" icon="bug">
+    Interactive debugger. Set breakpoints, step through instructions, inspect variables and registers at runtime.
+
+    ```bash
+    gdb ./str
+    (gdb) break main
+    (gdb) run
+    (gdb) x/16xb &destination
+    ```
+  </Card>
+  <Card title="objdump" icon="code">
+    Disassemble a binary to x86 assembly. `-d` disassembles executable sections; `-M intel` switches to Intel syntax.
+
+    ```bash
+    objdump -d -M intel ./str
+    ```
+  </Card>
+  <Card title="readelf" icon="file">
+    Parse ELF file structure. `-h` shows the header (entry point, architecture); `-S` lists all sections.
+
+    ```bash
+    readelf -h ./str
+    readelf -S ./str
+    ```
+  </Card>
+  <Card title="strings" icon="text">
+    Extract all printable ASCII sequences of 4 or more characters from a binary. Useful for finding hardcoded passwords, error messages, and format strings.
+
+    ```bash
+    strings ./str
+    ```
+  </Card>
+  <Card title="ltrace / strace" icon="list">
+    `ltrace` traces library calls (e.g., `strcpy`, `printf`). `strace` traces system calls (e.g., `write`, `mmap`). Both show what a running program is actually doing.
+
+    ```bash
+    ltrace ./str
+    strace ./str
+    ```
+  </Card>
+  <Card title="xxd / od / hd" icon="table">
+    Hex dump tools for inspecting raw bytes. `xxd` is the most commonly used; `od` is older but still available on every Unix system.
+
+    ```bash
+    xxd ./str | head -4
+    od -An -tx1 ./str | head -4
+    ```
+  </Card>
+</CardGroup>
+
+<Tip>
+Always compile with `-O0 -g` when doing RE work on your own programs. `-O0` disables compiler optimizations so the assembly matches your C source closely. `-g` embeds debug symbols so `gdb` can show you variable names and line numbers instead of just raw addresses.
+</Tip>
+
+## The progression
+
+This track moves through three stages:
+
+1. **Understanding C** — memory layout, pointers, strings, stack vs. heap, how data types map to bytes
+2. **Reading assembly** — recognizing the patterns the compiler produces for loops, function calls, conditionals, and buffer operations
+3. **Analyzing real binaries** — applying tools to programs you didn't write, recovering structure and intent from raw machine code
+
+Each concept in C has a direct equivalent in the binary. A local array on the stack becomes a `sub rsp, N` instruction. A `strcpy` becomes a call you can trace with `ltrace`. A string literal ends up in `.rodata` and appears in `strings` output.
+
+## Projects in this track
+
+The 10 projects in this curriculum build directly on these skills:
+
+| Project | Skills |
+|---------|--------|
+| Binary Converter Tool | Bitwise ops, hex/binary output |
+| Bitwise Flag System | Flags, permissions, bitmasking |
+| Data Type Inspector | Raw memory bytes, hex dump |
+| Custom `strings` Command | File I/O, char scanning, pointers |
+| XOR Encryptor/Decryptor | XOR cipher, file I/O, malware obfuscation |
+| Simple Memory Scanner | `/proc/<pid>/maps`, `/proc/<pid>/mem` |
+| ELF Header Parser | ELF structure, structs, `readelf` |
+| Simple Disassembler (x86) | `.text` section, opcode decoding |
+| Password Crackme Series | `gdb`, `ltrace`, `strings`, `objdump` |
+| Function Call Tracer | GCC instrumentation, symbol tables |
+
+See the [Projects tab](/projects/binary-converter) for full descriptions.
+
+## What's in this section
+
+<CardGroup cols={2}>
+  <Card title="Buffer Overflow" href="/security/buffer-overflow" icon="triangle-alert">
+    How writing past a fixed-size buffer corrupts the stack, and how to prevent it.
+  </Card>
+  <Card title="Memory Inspection" href="/security/memory-inspection" icon="search">
+    Use `xxd`, `od`, and `gdb` to inspect raw bytes — the foundation of binary analysis.
+  </Card>
+  <Card title="ELF Binaries" href="/security/elf-binaries" icon="file-code">
+    Understand the structure of compiled Linux executables and what `readelf` and `objdump` reveal.
+  </Card>
+</CardGroup>

@@ -1,0 +1,508 @@
+---
+title: "Practice Questions: Days 1–3"
+description: "Theory and practical exercises for GCC setup, data types, and bitwise operators"
+---
+
+## Day 1 — Hello World & GCC Setup
+
+<AccordionGroup>
+  <Accordion title="Theory questions">
+    <Accordion title="1. What does `gcc -Wall -Wextra -g` do? Explain each flag.">
+      Each flag controls a different aspect of compilation:
+
+      - `-Wall` — enables all common warnings: uninitialized variables, unused variables, implicit type conversions, and more. You want this on every compile.
+      - `-Wextra` — enables additional warnings beyond `-Wall`, such as missing field initializers and unused parameters.
+      - `-g` — embeds debug symbols into the binary. The binary is **not stripped**, which means tools like `gdb` can show you source line numbers and variable names instead of raw addresses.
+
+      Combined, `gcc -Wall -Wextra -g` gives you maximum warnings and a debuggable binary — the right default for learning and RE work.
+
+      **The user's answer:**
+      > `gcc -Wall -Wextra -g` it prints the results when building a file to show if there are warnings into the problem such as uninitialized variables, trying to convert int to a string.
+    </Accordion>
+
+    <Accordion title="2. What is the difference between a compiler and an assembler?">
+      - A **compiler** translates high-level source code (C) into assembly language (human-readable mnemonics like `mov`, `push`, `call`).
+      - An **assembler** translates assembly language into machine code — raw binary bytes that the CPU executes directly.
+
+      The full pipeline is: C source → (compiler) → assembly → (assembler) → object file → (linker) → executable.
+
+      **The user's answer:**
+      > Compiler converts human code into machine code so that the assembler can understand, but assembler converts machine code into 0s and 1s so that the CPU can understand those instructions.
+
+      <Note>
+        The user's description is close but slightly inverts the order: the compiler produces assembly, and the assembler produces the binary object code (0s and 1s). The distinction matters in RE because you will often work at the assembly level — between compiler and assembler output.
+      </Note>
+    </Accordion>
+
+    <Accordion title="3. What are the 4 stages of C compilation?">
+      | Stage | Tool | Input → Output |
+      |---|---|---|
+      | **Preprocessing** | `cpp` | `.c` → `.i` (expand `#include`, `#define`, macros) |
+      | **Compilation** | `cc1` | `.i` → `.s` (C to assembly) |
+      | **Assembly** | `as` | `.s` → `.o` (assembly to object code) |
+      | **Linking** | `ld` | `.o` + libraries → executable |
+
+      You can stop at each stage with GCC flags: `-E` (preprocess), `-S` (compile to assembly), `-c` (assemble to object file).
+
+      **The user's answer:**
+      > Preprocessing involves checking for preprocessor directives, for example `#include <stdio.h>`. Compilation involves converting machine code into assembly code so that CPUs can understand.
+
+      <Note>
+        Small correction: the compilation stage converts C source into assembly, not machine code into assembly. Preprocessing just expands directives — it does not compile anything yet.
+      </Note>
+    </Accordion>
+
+    <Accordion title="4. What file does `gcc` produce by default if you don't use `-o`?">
+      GCC outputs `a.out` by default. This is a historical artifact from early Unix. Use `-o <name>` to give your binary a meaningful name.
+
+      **The user's answer:**
+      > It produces the `./a.out` file.
+    </Accordion>
+
+    <Accordion title="5. What is a Makefile and why use one instead of typing `gcc` manually?">
+      A `Makefile` is a build script that automates compilation. Benefits:
+
+      - **Saves time** — type `make` instead of a long `gcc` command every time.
+      - **Incremental builds** — `make` only recompiles files that have changed (based on timestamps), saving computation.
+      - **Reproducibility** — everyone builds with the same flags, no "works on my machine" issues.
+      - **Targets** — you define `build`, `run`, `clean` targets that are always available.
+
+      **The user's answer:**
+      > Basically Makefile saves time, prevents rebuilding which helps to save computation for the machine, so Makefile is a tool which is used to configure how gcc should run files into the machine.
+    </Accordion>
+  </Accordion>
+
+  <Accordion title="Practical exercises">
+    <Accordion title="1. Write a program that prints your name and age on separate lines.">
+      ```c
+      #include <stdio.h>
+
+      int main()
+      {
+        int age = 23;
+        char name[] = "Njox";
+
+        printf("My name is: %s\n", name);
+        printf("My age is: %d\n", age);
+
+        return 0;
+      }
+      ```
+    </Accordion>
+
+    <Accordion title="2. Compile with debug symbols, then run `file` on the binary.">
+      ```makefile
+      # target dep
+      printName: printName.c
+      	gcc printName.c -o printName -Wall -Wextra -g
+
+      # clean
+      clean:
+      	rm -rf main a.out main.o printName
+      ```
+
+      ```bash
+      $ file printName
+      printName: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked,
+      interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=3317f5e7aa4eee14cc55e4089435d4df9fb05880,
+      for GNU/Linux 3.2.0, with debug_info, not stripped
+      ```
+
+      The `file` output tells you:
+      - **ELF 64-bit** — Linux executable format, 64-bit
+      - **x86-64** — CPU architecture
+      - **dynamically linked** — depends on shared libraries at runtime
+      - **with debug_info, not stripped** — debug symbols are present (the `-g` flag worked)
+
+      <Tip>
+        `not stripped` is the key phrase for RE. If you see `stripped`, gdb won't show function names or source lines — you will be working from raw addresses only.
+      </Tip>
+    </Accordion>
+
+    <Accordion title="3. Write a Makefile with build, clean, and run targets.">
+      The actual Makefile from the repo:
+
+      ```makefile
+      CC = gcc
+      CFLAGS = -Wall -Wextra -g
+      CFILENAME = main.c
+      CBUILDFILE = main
+
+      main.c: main
+      	$(CC) -o $(CBUILDFILE) $(CFLAGS)
+
+      run:
+      	./CBUILDFILE
+
+      clean:
+      	rm -rf a.out $(CBUILDFILE) main.o
+      ```
+    </Accordion>
+
+    <Accordion title="4. Use `gcc -E main.c` — what does `#include <stdio.h>` actually do?">
+      `gcc -E` runs only the preprocessor stage. `#include <stdio.h>` literally copies the entire contents of the system header file `/usr/include/stdio.h` into your source before compilation. This is why the preprocessed output can be thousands of lines for a tiny program.
+
+      **The user's answer:**
+      > The stdio.h is the preprocessor directives which contains pre-written files which are used in Kali Linux for compiling files and provides pre-written files for the machine.
+    </Accordion>
+
+    <Accordion title="5. Compile to assembly with `gcc -S main.c`. Can you find your string in main.s?">
+      `gcc -S` stops after the compilation stage and outputs `.s` assembly. Your string literals appear in the `.rodata` (read-only data) section or inline as `.string` directives. Look for `.LC0:` labels followed by `.string "your text"`.
+
+      **The user's answer:**
+      > I get a list of code which are written in assembly code which are scary.
+
+      <Tip>
+        Assembly is not scary — it is just a direct description of what the CPU does. You will read a lot of it in RE. Focus on recognizing `call`, `mov`, `push`, `pop`, `ret` first.
+      </Tip>
+    </Accordion>
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Day 2 — Data Types & `sizeof()`
+
+<AccordionGroup>
+  <Accordion title="Theory questions">
+    <Accordion title="1. How many bits are in 1 byte?">
+      **8 bits** in 1 byte. This is defined by `CHAR_BIT` in `<limits.h>` and is 8 on all modern platforms.
+
+      To convert `sizeof()` output (bytes) to bits: multiply by 8, or better, multiply by `CHAR_BIT`.
+
+      **The user's answer:** 8 bit ✓
+    </Accordion>
+
+    <Accordion title="2. What is the difference between int, short, long, and long long in terms of size?">
+      On a typical 64-bit Linux system:
+
+      | Type | Size (bytes) | Size (bits) |
+      |---|---|---|
+      | `char` | 1 | 8 |
+      | `short` | 2 | 16 |
+      | `int` | 4 | 32 |
+      | `long` | 8 | 64 |
+      | `long long` | 8 | 64 |
+
+      C only guarantees minimums, not exact sizes. The standard says `short` ≥ 2, `int` ≥ 2, `long` ≥ 4, `long long` ≥ 8.
+
+      **The user's answer:**
+      > int has 4 bytes, short 4, long 8, long long 8.
+
+      <Note>
+        `short` is 2 bytes, not 4. `int` is 4. The rest are correct for a 64-bit system.
+      </Note>
+    </Accordion>
+
+    <Accordion title="3. Why does `sizeof(void *)` return the same value regardless of what it points to?">
+      A pointer stores a **memory address**, not the value it points to. On a 64-bit system all addresses are 64-bit (8 bytes), regardless of whether the pointer points to a `char` (1 byte) or a `double` (8 bytes). The pointer itself is always the same size.
+
+      **The user's answer:** 4 bytes
+
+      <Note>
+        On a 64-bit system, `sizeof(void *)` is **8 bytes**, not 4. On a 32-bit system it would be 4. The key insight is that all pointer types are the same size on a given platform.
+      </Note>
+    </Accordion>
+
+    <Accordion title="4. What format specifier do you use to print sizeof() results and why?">
+      Use `%zu`. The `sizeof()` operator returns a value of type `size_t`, which is an **unsigned** type. Its exact size depends on the platform (32-bit or 64-bit). Using `%zu` is correct on all platforms — `%d` would be wrong on 64-bit systems where `size_t` is larger than `int`.
+
+      **The user's answer:**
+      > `%zu` is used to format the size of the data type. ✓
+    </Accordion>
+
+    <Accordion title="5. Why might sizeof(int) differ on a 32-bit vs 64-bit machine?">
+      The C standard only specifies minimum sizes, not exact sizes. The actual sizes are determined by the **data model** chosen by the platform's ABI. Common data models:
+
+      - **ILP32** (32-bit): `int`=4, `long`=4, `pointer`=4
+      - **LP64** (64-bit Linux/macOS): `int`=4, `long`=8, `pointer`=8
+      - **LLP64** (64-bit Windows): `int`=4, `long`=4, `pointer`=8
+
+      **The user's answer:**
+      > Because of different data size architecture, also based on data model for some of the CPUs. ✓
+    </Accordion>
+  </Accordion>
+
+  <Accordion title="Practical exercises">
+    <Accordion title="1. Print the size of every basic C type in bytes and bits.">
+      The actual `day2/main.c`:
+
+      ```c
+      #include <stdio.h>
+
+      int main()
+      {
+          // int
+          printf("Size of int is: %zu \n", sizeof(int));       // whole number positive or negative %d
+          printf("Size of double is: %zu \n", sizeof(double));
+          printf("Size of char is: %zu \n", sizeof(char));
+          printf("Size of short is: %zu \n", sizeof(short));
+          printf("Size of long is: %zu \n", sizeof(long));
+          printf("Size of float is: %zu \n", sizeof(float));
+          printf("Size of long long is: %zu \n", sizeof(long long));
+
+          return 0;
+      }
+
+      // int, double, char, short, long, long long.
+
+      // remember it prints in terms of bytes and not bits.
+      // 1 byte = 8 bits
+
+      /*
+      sizeof(int) always returns the size in bytes, not bits. To convert it to bits,
+      just multiply by 8 (since 1 byte = 8 bits on almost all modern systems).
+
+      Multiply the result of `sizeof(int)` by 8 (or better, `CHAR_BIT`) to get bits:
+
+          sizeof(int) * CHAR_BIT
+      */
+      ```
+
+      To print both bytes and bits, extend with `sizeof(void *)` and bit conversion:
+
+      ```c
+      #include <stdio.h>
+      #include <limits.h>
+
+      int main()
+      {
+          printf("char:      %zu bytes, %zu bits\n", sizeof(char),      sizeof(char)      * CHAR_BIT);
+          printf("short:     %zu bytes, %zu bits\n", sizeof(short),     sizeof(short)     * CHAR_BIT);
+          printf("int:       %zu bytes, %zu bits\n", sizeof(int),       sizeof(int)       * CHAR_BIT);
+          printf("long:      %zu bytes, %zu bits\n", sizeof(long),      sizeof(long)      * CHAR_BIT);
+          printf("long long: %zu bytes, %zu bits\n", sizeof(long long), sizeof(long long) * CHAR_BIT);
+          printf("float:     %zu bytes, %zu bits\n", sizeof(float),     sizeof(float)     * CHAR_BIT);
+          printf("double:    %zu bytes, %zu bits\n", sizeof(double),    sizeof(double)    * CHAR_BIT);
+          printf("void *:    %zu bytes, %zu bits\n", sizeof(void *),    sizeof(void *)    * CHAR_BIT);
+          return 0;
+      }
+      ```
+    </Accordion>
+
+    <Accordion title="4. Struct padding: is sizeof(struct) equal to the sum of its members?">
+      ```c
+      #include <stdio.h>
+
+      struct Info
+      {
+          int age;
+          double salary;
+          char name[12];
+      };
+
+      int main()
+      {
+          struct Info person;
+          printf("The size of struct: %zu\n", sizeof(person));
+          return 0;
+      }
+      ```
+
+      The struct members sum to: `4 + 8 + 12 = 24` bytes. You might expect 24, but the compiler inserts **padding** to align `double salary` to an 8-byte boundary.
+
+      Layout:
+      ```
+      offset 0:  int age       (4 bytes)
+      offset 4:  [4 bytes padding]
+      offset 8:  double salary (8 bytes)
+      offset 16: char name[12] (12 bytes)
+      total: 28 bytes (or 24 if the compiler packs tightly)
+      ```
+
+      <Tip>
+        This is why you cannot `memcpy` a struct byte-for-byte and expect the same layout everywhere. In RE, padding bytes appear as zeros in memory and hex dumps. Use `__attribute__((packed))` to remove padding — but be careful, unaligned access can crash on some architectures.
+      </Tip>
+    </Accordion>
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Day 3 — Bitwise Operators
+
+<AccordionGroup>
+  <Accordion title="Theory questions">
+    <Accordion title="1. What is the result of 5 & 3? Work it out in binary.">
+      ```
+        5 = 0000 0101
+        3 = 0000 0011
+        & = 0000 0001  →  1
+      ```
+
+      AND sets a bit only when **both** inputs have that bit set. Only bit 0 is set in both 5 and 3, so the result is 1.
+    </Accordion>
+
+    <Accordion title="2. What is the difference between & and &&?">
+      | Operator | Type | Behavior |
+      |---|---|---|
+      | `&` | Bitwise AND | Operates on every bit of both operands |
+      | `&&` | Logical AND | Evaluates to 0 or 1; short-circuits (skips right side if left is false) |
+
+      Example: `5 & 3 = 1` (bitwise), `5 && 3 = 1` (both non-zero, so logically true — but the mechanism is completely different).
+
+      In RE you will constantly see `&` used for bit masking (extracting specific bits from registers and flags).
+    </Accordion>
+
+    <Accordion title="3. What does ~0 evaluate to and why?">
+      `~0` flips every bit of 0:
+
+      ```
+      0 = 0000 0000 0000 0000 0000 0000 0000 0000
+      ~0 = 1111 1111 1111 1111 1111 1111 1111 1111  =  -1 (in two's complement)
+      ```
+
+      `~0` evaluates to `-1` as a signed integer, or `0xFFFFFFFF` as unsigned 32-bit. It is a portable way to create an all-ones bitmask without hard-coding the width.
+    </Accordion>
+
+    <Accordion title="4. How is left shift related to multiplication? Right shift to division?">
+      - `x << n` is equivalent to `x * 2^n` (multiply by 2 n times)
+      - `x >> n` is equivalent to `x / 2^n` (divide by 2 n times, floor for positive numbers)
+
+      Examples:
+      ```
+      5 << 1 = 10    (5 × 2)
+      5 << 2 = 20    (5 × 4)
+      20 >> 1 = 10   (20 / 2)
+      20 >> 2 = 5    (20 / 4)
+      ```
+
+      Compilers emit shifts instead of multiply/divide instructions because shifts are one CPU cycle. You will see this in optimized disassembly constantly — `shl eax, 2` means the original source multiplied by 4.
+    </Accordion>
+
+    <Accordion title="5. Why are bitwise operators important in RE and malware analysis?">
+      Bitwise operations are everywhere in low-level code:
+
+      - **Flags and bitmasks** — permission bits, CPU flags, protocol headers all pack multiple boolean values into one integer
+      - **XOR encryption** — the simplest obfuscation used in malware; `key ^ key = 0` and `plaintext ^ key ^ key = plaintext`
+      - **Bit packing** — network protocols and file formats use specific bits within bytes for fields
+      - **Anti-debugging tricks** — malware reads CPU flags registers directly using bitwise tests
+      - **Shellcode** — avoids null bytes using XOR: `xor eax, eax` is the standard way to zero a register without a null byte in the encoding
+    </Accordion>
+  </Accordion>
+
+  <Accordion title="Practical exercises">
+    <Accordion title="Bitwise operators — the operators.c program">
+      The actual `day3/operators.c`:
+
+      ```c
+      #include <stdio.h>
+
+      int main()
+      {
+          int a = 5, b = 3;
+
+          printf("a & b = %d\n", a & b);
+          printf("a | b = %d\n", a | b);
+          printf("a ^ b = %d\n", a ^ b);
+          printf("~a = %d\n", ~a);
+          printf("a << 1 = %d\n", a << 1);
+          printf("a >> 1 = %d\n", a >> 1);
+
+          return 0;
+      }
+      ```
+
+      Expected output:
+      ```
+      a & b = 1
+      a | b = 7
+      a ^ b = 6
+      ~a = -6
+      a << 1 = 10
+      a >> 1 = 2
+      ```
+    </Accordion>
+
+    <Accordion title="3. XOR swap trick — swap two variables without a temporary.">
+      ```c
+      #include <stdio.h>
+
+      int main()
+      {
+          int a = 5, b = 3;
+
+          printf("Before: a=%d, b=%d\n", a, b);
+
+          a = a ^ b;   // a = 5^3 = 6
+          b = a ^ b;   // b = 6^3 = 5  (original a)
+          a = a ^ b;   // a = 6^5 = 3  (original b)
+
+          printf("After:  a=%d, b=%d\n", a, b);
+          return 0;
+      }
+      ```
+
+      <Warning>
+        The XOR swap is a classic trick but **do not use it in production code** — it fails if `a` and `b` are the same variable (`a ^= a` zeros it). It also makes code harder to read. You will see it in CTF write-ups and obfuscated malware.
+      </Warning>
+    </Accordion>
+
+    <Accordion title="4. Set, clear, and toggle bits.">
+      ```c
+      #include <stdio.h>
+
+      int main()
+      {
+          int num = 0b00000000;  // start: 0
+
+          // Set bit 2 (count from 0)
+          num = num | (1 << 2);
+          printf("After set bit 2:    %d  (0x%02x)\n", num, num);   // 4
+
+          // Clear bit 2
+          num = num & ~(1 << 2);
+          printf("After clear bit 2:  %d  (0x%02x)\n", num, num);   // 0
+
+          // Toggle bit 2
+          num = num ^ (1 << 2);
+          printf("After toggle bit 2: %d  (0x%02x)\n", num, num);   // 4
+
+          return 0;
+      }
+      ```
+
+      The pattern `1 << n` creates a bitmask with only bit `n` set:
+      - **Set**: `num |= (1 << n)`
+      - **Clear**: `num &= ~(1 << n)`
+      - **Toggle**: `num ^= (1 << n)`
+      - **Test**: `if (num & (1 << n))`
+    </Accordion>
+
+    <Accordion title="5. XOR encryption — encrypt and decrypt a string with a key byte.">
+      ```c
+      #include <stdio.h>
+      #include <string.h>
+
+      int main()
+      {
+          char msg[] = "Hello";
+          unsigned char key = 0x42;
+          int len = strlen(msg);
+
+          // Encrypt
+          printf("Encrypted: ");
+          for (int i = 0; i < len; i++) {
+              msg[i] ^= key;
+              printf("%02x ", (unsigned char)msg[i]);
+          }
+          printf("\n");
+
+          // Decrypt (XOR again with same key)
+          printf("Decrypted: ");
+          for (int i = 0; i < len; i++) {
+              msg[i] ^= key;
+              printf("%c", msg[i]);
+          }
+          printf("\n");
+
+          return 0;
+      }
+      ```
+
+      <Tip>
+        In RE, when you see a loop that XORs every byte of a buffer with a constant, you have found a XOR cipher. Run `strings` on the binary to find the key or the plaintext. The key property is: `plaintext ^ key ^ key = plaintext` — XOR is its own inverse.
+      </Tip>
+    </Accordion>
+  </Accordion>
+</AccordionGroup>

@@ -1,0 +1,341 @@
+---
+title: "GCC Flags Reference"
+description: "Essential gcc flags for debugging, security analysis, and reverse engineering work"
+---
+
+The project Makefile uses this baseline configuration:
+
+```makefile
+CC = gcc
+CFLAGS = -Wall -Wextra -g
+CFILENAME = main.c
+CBUILDFILE = main
+
+main.c: main
+	$(CC) -o $(CBUILDFILE) $(CFLAGS)
+
+run:
+	./CBUILDFILE
+
+clean:
+	rm -rf a.out $(CBUILDFILE) main.o
+```
+
+`-Wall -Wextra -g` is the right default for learning and RE work: maximum warnings and a debuggable binary. Sections below cover what else is available and when to use it.
+
+---
+
+## Debugging & information
+
+<AccordionGroup>
+  <Accordion title="-g — include debug symbols">
+    Embeds DWARF debug information into the binary: function names, variable names, source file paths, and line number mappings.
+
+    ```bash
+    gcc -g -o myprog myprog.c
+    file myprog
+    # myprog: ELF 64-bit ... with debug_info, not stripped
+    ```
+
+    With `-g`, gdb shows source lines and variable names. Without it, you work from raw addresses and register values only.
+
+    | With `-g` | Without `-g` |
+    |---|---|
+    | `break main` works | `break *0x401060` (must know address) |
+    | `print x` shows value | Must find x's address manually |
+    | `backtrace` shows function names | Shows addresses only |
+    | `file` says `not stripped` | `file` says `stripped` |
+  </Accordion>
+
+  <Accordion title="-g3 — maximum debug info including macros">
+    Includes everything from `-g` plus macro definitions. Useful when debugging code that uses complex `#define` macros — gdb can expand them.
+
+    ```bash
+    gcc -g3 -o myprog myprog.c
+    ```
+  </Accordion>
+
+  <Accordion title="-O0 — no optimization (default)">
+    Disables all compiler optimizations. Code in the binary matches the source code structure closely: variables stay as variables, loops stay as loops, function calls are not inlined.
+
+    ```bash
+    gcc -O0 -g -o myprog myprog.c  # best for RE learning
+    ```
+
+    This is the default when you do not specify `-O`. For RE work, always use `-O0` on your own programs — optimized binaries reorder code, remove variables, and inline functions, making the assembly much harder to follow.
+  </Accordion>
+
+  <Accordion title="-O2 / -O3 — optimizations that make RE harder">
+    Enable progressively more aggressive optimizations:
+
+    - `-O2` — inline small functions, reorder instructions, eliminate dead code
+    - `-O3` — everything in `-O2` plus auto-vectorization and more aggressive inlining
+
+    ```bash
+    gcc -O2 -o myprog myprog.c  # what release binaries typically use
+    gcc -O3 -o myprog myprog.c  # maximum optimization
+    ```
+
+    <Warning>
+      Avoid these when learning RE. Optimized binaries do not have a one-to-one relationship between source lines and assembly instructions. Variables may live only in registers (never on the stack), loops may be unrolled, and functions may be merged.
+    </Warning>
+
+    In the real world, malware and commercial binaries are compiled with `-O2` or higher, sometimes with additional obfuscation passes.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Warnings
+
+<AccordionGroup>
+  <Accordion title="-Wall — enable all common warnings">
+    Enables a large set of useful warnings that catch common bugs:
+
+    - Uninitialized variables
+    - Unused variables and functions
+    - Implicit function declarations
+    - Signed/unsigned comparison mismatches
+    - Return type warnings (`int f()` with no `return`)
+
+    ```bash
+    gcc -Wall myprog.c
+    ```
+
+    You should always compile with `-Wall`. These warnings catch real bugs before they become RE puzzles.
+  </Accordion>
+
+  <Accordion title="-Wextra — extra warnings beyond -Wall">
+    Enables additional warnings not covered by `-Wall`:
+
+    - Missing field initializers in struct initialization
+    - Unused function parameters
+    - Empty `if`/`else` bodies
+    - Comparisons between signed and unsigned (some cases)
+
+    ```bash
+    gcc -Wall -Wextra myprog.c
+    ```
+  </Accordion>
+
+  <Accordion title="-Werror — treat warnings as errors">
+    Causes the build to fail on any warning. Useful in CI/CD and production builds to enforce zero-warning code.
+
+    ```bash
+    gcc -Wall -Wextra -Werror myprog.c
+    ```
+
+    <Note>
+      Use `-Werror` selectively. When learning, it can be frustrating — an unused variable stops the build entirely. Add it once your code is clean.
+    </Note>
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Output control
+
+<AccordionGroup>
+  <Accordion title="-o &lt;name&gt; — set output filename">
+    Sets the name of the output file instead of the default `a.out`.
+
+    ```bash
+    gcc -o myprog myprog.c        # produces ./myprog
+    gcc -o build/myprog myprog.c  # output to subdirectory
+    ```
+  </Accordion>
+
+  <Accordion title="-E — preprocess only">
+    Runs only the C preprocessor. Expands `#include`, `#define`, `#ifdef`, and other directives. Outputs expanded C source (`.i` format).
+
+    ```bash
+    gcc -E main.c -o main.i
+    # or just print to stdout:
+    gcc -E main.c
+    ```
+
+    Use this to see exactly what `#include <stdio.h>` pastes into your file — it is thousands of lines of function declarations.
+  </Accordion>
+
+  <Accordion title="-S — compile to assembly">
+    Runs preprocessing and compilation, then stops before assembly. Outputs a `.s` assembly file.
+
+    ```bash
+    gcc -S main.c         # produces main.s
+    gcc -S -O0 main.c     # unoptimized assembly (easier to read)
+    gcc -S -masm=intel main.c  # Intel syntax (optional)
+    ```
+
+    This is how you see what the compiler generates for your C code without having to use `objdump` on a compiled binary. Look for your string literals as `.string` directives and your functions as labeled entry points.
+  </Accordion>
+
+  <Accordion title="-c — compile to object file only (no linking)">
+    Produces a `.o` object file. Does not link — no executable is produced. Use this when compiling multi-file projects.
+
+    ```bash
+    gcc -c file1.c       # produces file1.o
+    gcc -c file2.c       # produces file2.o
+    gcc -o myprog file1.o file2.o  # link separately
+    ```
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Security mitigations
+
+These flags control protections that affect buffer overflow exploitation. Essential to understand for the Day 6 buffer overflow exercises.
+
+<AccordionGroup>
+  <Accordion title="-fstack-protector / -fstack-protector-strong — stack canary">
+    Inserts a **canary** — a random value — between local variables and the saved return address on the stack. Before the function returns, the compiler emits code to check whether the canary was modified. If it was (indicating a stack overflow), execution jumps to `__stack_chk_fail`, which prints:
+
+    ```
+    *** stack smashing detected ***: terminated
+    Aborted (core dumped)
+    ```
+
+    ```bash
+    gcc -fstack-protector -o myprog myprog.c        # protect functions with large buffers
+    gcc -fstack-protector-strong -o myprog myprog.c # protect more functions
+    ```
+
+    `-fstack-protector-strong` protects any function that takes the address of a local variable or has local arrays — broader coverage than the basic version.
+  </Accordion>
+
+  <Accordion title="-fno-stack-protector — disable stack protector">
+    Disables the stack canary. The binary will not detect stack overflows and will silently corrupt the return address (or segfault without the helpful message).
+
+    ```bash
+    gcc -fno-stack-protector -o overflow overflow.c
+    ```
+
+    <Warning>
+      Only use this for RE demos and exploitation practice. Never disable stack protection in code that processes untrusted input.
+    </Warning>
+  </Accordion>
+
+  <Accordion title="-z execstack — mark the stack executable">
+    Passed to the linker to mark the stack segment as executable (`RWX` instead of `RW`). Required for shellcode injection demos where you want to execute code placed on the stack.
+
+    ```bash
+    gcc -z execstack -o shellcode_demo demo.c
+    ```
+
+    <Warning>
+      Modern kernels and hardware use NX/XD bits to enforce non-executable stacks. `-z execstack` bypasses this. Use only in isolated VMs for exploitation research. Never in production.
+    </Warning>
+  </Accordion>
+
+  <Accordion title="-D_FORTIFY_SOURCE=2 — fortify string functions">
+    Replaces unsafe standard library functions (`memcpy`, `strcpy`, `sprintf`, etc.) with bounds-checking versions that abort if an overflow is detected at runtime.
+
+    ```bash
+    gcc -D_FORTIFY_SOURCE=2 -O2 -o myprog myprog.c
+    ```
+
+    <Note>
+      Requires `-O1` or higher — the fortification relies on the compiler knowing buffer sizes, which requires at least basic optimization analysis.
+    </Note>
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Linking & libraries
+
+<AccordionGroup>
+  <Accordion title="-lm — link math library">
+    Links `libm` (the math library). Required for functions like `sin`, `cos`, `sqrt`, `pow`.
+
+    ```bash
+    gcc -o calc calc.c -lm
+    ```
+  </Accordion>
+
+  <Accordion title="-ldl — link dynamic loader">
+    Links `libdl` for dynamic loading functions: `dlopen`, `dlsym`, `dlclose`, `dladdr`.
+
+    ```bash
+    gcc -o plugin_host host.c -ldl
+    ```
+  </Accordion>
+
+  <Accordion title="-static — create statically linked binary">
+    Links all libraries into the binary itself. The result has no runtime dependencies and does not need `libc.so` to be present.
+
+    ```bash
+    gcc -static -o myprog myprog.c
+    ```
+
+    Static binaries are **larger** (all of libc is embedded) but much simpler to RE because:
+    - No dynamic linking — all code is in the one file
+    - `readelf -d` shows no `NEEDED` shared libraries
+    - `strace` output has far fewer `mmap`/`openat` calls at startup
+    - Easier to analyze in Ghidra or IDA without resolving imports
+
+    <Tip>
+      For RE practice, compile your sample programs statically. The resulting binary contains more code, but you can see the full call graph without external dependencies.
+    </Tip>
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Architecture
+
+<AccordionGroup>
+  <Accordion title="-m32 — compile for 32-bit x86">
+    Produces a 32-bit x86 ELF binary. Pointers are 4 bytes, registers are `eax/ebx/ecx...` instead of `rax/rbx/rcx...`, and the calling convention uses the stack for arguments (not registers).
+
+    ```bash
+    gcc -m32 -o prog32 myprog.c
+    file prog32
+    # prog32: ELF 32-bit LSB pie executable, Intel 80386
+    ```
+
+    <Note>
+      You may need `gcc-multilib` installed: `sudo apt install gcc-multilib`
+    </Note>
+
+    32-bit binaries are common in CTF challenges because x86 assembly is simpler to analyze than x86-64 (fewer registers, simpler calling convention).
+  </Accordion>
+
+  <Accordion title="-m64 — compile for 64-bit x86-64 (default)">
+    Produces a 64-bit x86-64 binary. This is the default on 64-bit systems — you rarely need to specify it explicitly.
+
+    ```bash
+    gcc -m64 -o prog64 myprog.c
+    ```
+
+    64-bit calling convention (System V AMD64 ABI): first 6 integer arguments pass in registers `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`. Additional arguments go on the stack. Return value is in `rax`.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Quick reference table
+
+| Flag | Category | Effect |
+|---|---|---|
+| `-g` | Debug | Embed debug symbols (source lines, variable names) |
+| `-g3` | Debug | Maximum debug info including macros |
+| `-O0` | Optimization | No optimization (default, best for RE) |
+| `-O2` / `-O3` | Optimization | Aggressive optimization (harder to RE) |
+| `-Wall` | Warnings | All common warnings |
+| `-Wextra` | Warnings | Extra warnings beyond `-Wall` |
+| `-Werror` | Warnings | Treat warnings as errors |
+| `-o <name>` | Output | Set output filename |
+| `-E` | Output | Preprocess only |
+| `-S` | Output | Compile to assembly |
+| `-c` | Output | Compile to object file only |
+| `-fstack-protector` | Security | Add stack canary |
+| `-fstack-protector-strong` | Security | Stronger canary coverage |
+| `-fno-stack-protector` | Security | Disable stack canary (demo only) |
+| `-z execstack` | Security | Mark stack executable (demo only) |
+| `-D_FORTIFY_SOURCE=2` | Security | Fortify string functions |
+| `-lm` | Linking | Link math library |
+| `-ldl` | Linking | Link dynamic loader |
+| `-static` | Linking | Statically link all libraries |
+| `-m32` | Architecture | Compile for 32-bit x86 |
+| `-m64` | Architecture | Compile for 64-bit x86-64 (default) |

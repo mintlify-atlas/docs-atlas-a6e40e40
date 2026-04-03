@@ -1,0 +1,208 @@
+---
+title: 'Project 2: Bitwise Flag System'
+description: 'Simulate Linux file permissions (rwx) using bitwise operators — exactly how real permission flags work'
+keywords: ['bitwise', 'flags', 'permissions', 'linux', 'rwx', 'C programming', 'security']
+---
+
+## Overview
+
+In this project you implement a permission system that stores read, write, and execute flags in a single integer — one bit per permission. You then write functions to set, remove, and check individual flags, and a formatter that prints them as a familiar `rwx`-style string.
+
+<CardGroup cols={2}>
+  <Card title="Skills practised" icon="code">
+    Bitwise OR (`|`), AND (`&`), NOT (`~`), bit masks, `#define` constants
+  </Card>
+  <Card title="What you produce" icon="terminal">
+    Three reusable functions that manipulate permission flags, plus a formatter that renders them as `rwx r-x --x`
+  </Card>
+</CardGroup>
+
+<Note>
+This is not just a learning exercise. Linux stores file permissions in exactly this format — three `rwx` triplets packed into 9 bits of an `int`. Binary protocols, network packet headers, and configuration flags in real-world code all use the same technique. Once you understand it here, you will recognise it everywhere in reverse engineering.
+</Note>
+
+---
+
+## Concepts
+
+### One bit = one flag
+
+Packing flags into a single integer is efficient and idiomatic in C:
+
+| Bit position | Value | Meaning |
+|---|---|---|
+| 0 | `0x01` (`001` in binary) | Execute |
+| 1 | `0x02` (`010` in binary) | Write |
+| 2 | `0x04` (`100` in binary) | Read |
+
+The three constants below are all you need:
+
+```c
+#define PERM_EXECUTE 0x01  /* bit 0 */
+#define PERM_WRITE   0x02  /* bit 1 */
+#define PERM_READ    0x04  /* bit 2 */
+```
+
+### Setting a bit — OR
+
+OR turns a bit on without touching any others:
+
+```c
+flags = flags | PERM_READ;   /* set read bit */
+```
+
+If the bit is already 1, OR leaves it 1. Other bits are unchanged because OR with 0 is a no-op.
+
+### Clearing a bit — AND with NOT
+
+NOT flips all bits in the mask, then AND zeroes the target bit:
+
+```c
+flags = flags & ~PERM_WRITE;  /* clear write bit */
+```
+
+`~PERM_WRITE` is `0xFD` (`11111101`). AND with `1` preserves a bit; AND with `0` clears it.
+
+### Testing a bit — AND
+
+Mask the target bit and compare to zero:
+
+```c
+int has_read = (flags & PERM_READ) != 0;
+```
+
+---
+
+## Implementation
+
+### Permission constants
+
+```c
+#include <stdio.h>
+
+#define PERM_EXECUTE 0x01  /* bit 0 */
+#define PERM_WRITE   0x02  /* bit 1 */
+#define PERM_READ    0x04  /* bit 2 */
+```
+
+### The three core functions
+
+```c
+int set_permission(int flags, int perm)    { return flags | perm; }
+int remove_permission(int flags, int perm) { return flags & ~perm; }
+int check_permission(int flags, int perm)  { return (flags & perm) != 0; }
+```
+
+Each function is a single expression. There is no branching, no loop — just pure bitwise arithmetic.
+
+### Printing permissions
+
+This function renders a 3-bit flag value as a `rwx` string, replacing absent permissions with `-`:
+
+```c
+void print_permissions(int flags) {
+    printf("%c%c%c",
+        check_permission(flags, PERM_READ)    ? 'r' : '-',
+        check_permission(flags, PERM_WRITE)   ? 'w' : '-',
+        check_permission(flags, PERM_EXECUTE) ? 'x' : '-'
+    );
+}
+```
+
+### Full program
+
+```c
+#include <stdio.h>
+
+#define PERM_EXECUTE 0x01
+#define PERM_WRITE   0x02
+#define PERM_READ    0x04
+
+int set_permission(int flags, int perm)    { return flags | perm; }
+int remove_permission(int flags, int perm) { return flags & ~perm; }
+int check_permission(int flags, int perm)  { return (flags & perm) != 0; }
+
+void print_permissions(int flags) {
+    printf("%c%c%c",
+        check_permission(flags, PERM_READ)    ? 'r' : '-',
+        check_permission(flags, PERM_WRITE)   ? 'w' : '-',
+        check_permission(flags, PERM_EXECUTE) ? 'x' : '-'
+    );
+}
+
+int main(void) {
+    int owner = 0, group = 0, other = 0;
+
+    /* owner: rwx */
+    owner = set_permission(owner, PERM_READ);
+    owner = set_permission(owner, PERM_WRITE);
+    owner = set_permission(owner, PERM_EXECUTE);
+
+    /* group: r-x */
+    group = set_permission(group, PERM_READ);
+    group = set_permission(group, PERM_EXECUTE);
+
+    /* other: --x */
+    other = set_permission(other, PERM_EXECUTE);
+
+    printf("Permissions: ");
+    print_permissions(owner);
+    printf(" ");
+    print_permissions(group);
+    printf(" ");
+    print_permissions(other);
+    printf("\n");
+
+    /* demonstrate remove */
+    printf("Removing write from owner: ");
+    owner = remove_permission(owner, PERM_WRITE);
+    print_permissions(owner);
+    printf("\n");
+
+    /* demonstrate check */
+    printf("Owner has read?  %s\n", check_permission(owner, PERM_READ)    ? "yes" : "no");
+    printf("Owner has write? %s\n", check_permission(owner, PERM_WRITE)   ? "yes" : "no");
+
+    return 0;
+}
+```
+
+---
+
+## How to compile and run
+
+```bash
+gcc -Wall -Wextra -g bitwise_flags.c -o bitwise_flags
+./bitwise_flags
+```
+
+---
+
+## Expected output
+
+```
+Permissions: rwx r-x --x
+Removing write from owner: r-x
+Owner has read?  yes
+Owner has write? no
+```
+
+---
+
+## Connection to real Linux permissions
+
+When you run `ls -la` in a terminal, the leftmost column is exactly this:
+
+```
+-rwxr-x--x  1 user group  4096 Apr  3 2026 binary_converter
+```
+
+The kernel stores the full permission mode as a 16-bit integer. The lower 9 bits are three `rwx` triplets (owner, group, other) — the same 3-bit flag groups you just built. The `chmod` values you pass on the command line (`chmod 755`) are octal representations of those same bits:
+
+| Octal | Binary | Permissions |
+|-------|--------|-------------|
+| `7` | `111` | `rwx` |
+| `5` | `101` | `r-x` |
+| `1` | `001` | `--x` |
+
+So `chmod 751` sets owner=`rwx`, group=`r-x`, other=`--x` — exactly the output above.

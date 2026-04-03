@@ -1,0 +1,208 @@
+---
+title: 'Project 1: Binary Converter Tool'
+description: 'Build a tool that converts decimal numbers to binary, hex, and octal using bitwise shifts and masks'
+keywords: ['binary', 'bitwise', 'hex', 'octal', 'converter', 'C programming']
+---
+
+## Overview
+
+In this project you build a command-line tool that reads a decimal integer and prints it in three bases: binary, hexadecimal, and octal. Along the way you apply the bitwise shift and mask operators from Day 3, and the data-type knowledge from Day 2.
+
+<CardGroup cols={2}>
+  <Card title="Skills practised" icon="code">
+    Bitwise shifts (`>>`, `<<`), bitwise AND mask (`&`), `unsigned int`, `printf` format specifiers
+  </Card>
+  <Card title="What you produce" icon="terminal">
+    A binary that takes one integer argument and prints its value in binary, hex, and octal
+  </Card>
+</CardGroup>
+
+---
+
+## Concepts
+
+### Binary representation
+
+Every integer is stored as a sequence of bits. To extract each bit you shift the number right by a position and mask the least significant bit (LSB):
+
+```c
+(n >> i) & 1   // isolates bit i
+```
+
+Starting from bit 31 and counting down to 0 gives you the full 32-bit pattern, most-significant bit first.
+
+### Hexadecimal
+
+Hex groups bits into nibbles (4 bits each). `printf` does this for you with `%x` (lowercase) or `%X` (uppercase). You can also compute each nibble manually by masking 4 bits at a time:
+
+```c
+(n >> (i * 4)) & 0xF   // nibble i from the right
+```
+
+### Octal
+
+Octal groups bits in threes. `printf` handles it with `%o`. To compute manually, mask 3 bits at a time using `& 0x7`.
+
+---
+
+## Build the project
+
+<Steps>
+  <Step title="Create the source file">
+    Create `binary_converter.c` and add the includes and a `print_binary` function:
+
+    ```c
+    #include <stdio.h>
+    #include <stdlib.h>
+
+    /* Print the 32-bit binary representation of n */
+    void print_binary(unsigned int n) {
+        for (int i = 31; i >= 0; i--) {
+            printf("%d", (n >> i) & 1);
+            /* add a space every 4 bits for readability */
+            if (i % 4 == 0 && i != 0)
+                printf(" ");
+        }
+        printf("\n");
+    }
+    ```
+
+    `(n >> i) & 1` shifts bit `i` into the LSB position and isolates it with the mask `1`.
+  </Step>
+
+  <Step title="Add hex and octal printers">
+    Use `printf` format specifiers to handle the other two bases:
+
+    ```c
+    void print_hex(unsigned int n) {
+        printf("0x%08X\n", n);  /* 8 hex digits, zero-padded, uppercase */
+    }
+
+    void print_octal(unsigned int n) {
+        printf("0%011o\n", n);  /* leading 0 prefix, zero-padded */
+    }
+    ```
+  </Step>
+
+  <Step title="Write main — parse input and call all three">
+    ```c
+    int main(int argc, char *argv[]) {
+        if (argc != 2) {
+            fprintf(stderr, "Usage: %s <decimal_number>\n", argv[0]);
+            return 1;
+        }
+
+        unsigned int n = (unsigned int)strtoul(argv[1], NULL, 10);
+
+        printf("Decimal : %u\n", n);
+        printf("Binary  : ");
+        print_binary(n);
+        printf("Hex     : ");
+        print_hex(n);
+        printf("Octal   : ");
+        print_octal(n);
+
+        return 0;
+    }
+    ```
+
+    `strtoul` converts the string argument to an `unsigned long` using base 10. Casting to `unsigned int` is safe for 32-bit values.
+  </Step>
+
+  <Step title="Compile with warnings enabled">
+    ```bash
+    gcc -Wall -Wextra -g binary_converter.c -o binary_converter
+    ```
+
+    `-Wall` and `-Wextra` catch unused variables, sign/unsigned mismatches, and other common mistakes. `-g` embeds debug symbols so you can inspect it with `gdb` later.
+  </Step>
+
+  <Step title="Run and verify">
+    ```bash
+    ./binary_converter 42
+    ```
+
+    Expected output:
+
+    ```
+    Decimal : 42
+    Binary  : 0000 0000 0000 0000 0000 0000 0010 1010
+    Hex     : 0x0000002A
+    Octal   : 00000000052
+    ```
+
+    You can verify the hex and octal values independently:
+
+    ```bash
+    printf '%x\n' 42   # → 2a
+    printf '%o\n' 42   # → 52
+    ```
+  </Step>
+</Steps>
+
+---
+
+## Full starter implementation
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+
+void print_binary(unsigned int n) {
+    for (int i = 31; i >= 0; i--) {
+        printf("%d", (n >> i) & 1);
+        if (i % 4 == 0 && i != 0)
+            printf(" ");
+    }
+    printf("\n");
+}
+
+void print_hex(unsigned int n) {
+    printf("0x%08X\n", n);
+}
+
+void print_octal(unsigned int n) {
+    printf("0%011o\n", n);
+}
+
+int main(int argc, char *argv[]) {
+    if (argc != 2) {
+        fprintf(stderr, "Usage: %s <decimal_number>\n", argv[0]);
+        return 1;
+    }
+
+    unsigned int n = (unsigned int)strtoul(argv[1], NULL, 10);
+
+    printf("Decimal : %u\n", n);
+    printf("Binary  : ");
+    print_binary(n);
+    printf("Hex     : ");
+    print_hex(n);
+    printf("Octal   : ");
+    print_octal(n);
+
+    return 0;
+}
+```
+
+---
+
+## Expected output
+
+| Input | Binary (grouped) | Hex | Octal |
+|-------|-----------------|-----|-------|
+| `42` | `0000 0000 … 0010 1010` | `0x0000002A` | `00000000052` |
+| `255` | `0000 0000 … 1111 1111` | `0x000000FF` | `00000000377` |
+| `1024` | `0000 0000 … 0100 0000 0000` | `0x00000400` | `00000002000` |
+
+---
+
+<Tip>
+**Bonus challenge:** extend the tool to accept input in any base. Use `strtoul`'s third argument to parse base 16 (`0x` prefix), base 8 (`0` prefix), or base 2 (`0b` prefix — requires manual parsing). Then convert to all other bases. This is the same logic `printf` uses internally.
+
+```c
+/* auto-detect base from prefix */
+unsigned int n = (unsigned int)strtoul(argv[1], NULL, 0);
+/* base 0 means: infer from prefix (0x → hex, 0 → octal, else decimal) */
+```
+</Tip>

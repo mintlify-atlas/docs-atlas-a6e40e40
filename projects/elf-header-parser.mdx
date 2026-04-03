@@ -1,0 +1,230 @@
+---
+title: 'Project 7: ELF Header Parser'
+description: 'Parse ELF binary headers manually using structs and pointers — your first real reverse engineering project'
+keywords: ['ELF', 'reverse engineering', 'structs', 'pointers', 'binary', 'readelf', 'C programming']
+---
+
+## Overview
+
+In this project you open a compiled ELF binary as a raw file, read the first 64 bytes into a struct, and print the same header fields that `readelf -h` shows you. No libraries — just `fopen`, `fread`, and a properly typed struct.
+
+This is what every binary analysis tool does under the hood: map raw bytes onto a known structure. Once you build this you will understand exactly what `readelf`, `file`, and `gdb` are reading when they describe a binary.
+
+<CardGroup cols={2}>
+  <Card title="Skills practised" icon="code">
+    Structs and packed types, `fopen`/`fread`, `stdint.h` fixed-width types, `memcmp`, hex output with `%02x` and `%lx`
+  </Card>
+  <Card title="What you produce" icon="terminal">
+    A CLI tool that takes any ELF binary and prints its magic, class, architecture, entry point, and section/program header counts
+  </Card>
+</CardGroup>
+
+---
+
+## The ELF header structure
+
+Every ELF binary starts with a 64-byte header. The kernel reads this to know how to load the binary. You model it in C with this struct:
+
+```c
+#include <stdio.h>
+#include <stdint.h>
+#include <string.h>
+
+// ELF magic bytes
+#define ELF_MAGIC "\x7fELF"
+
+// ELF header (first 64 bytes of any ELF binary on 64-bit)
+typedef struct {
+    unsigned char e_ident[16];  // Magic, class, data, version, OS/ABI
+    uint16_t      e_type;       // ET_EXEC, ET_DYN, ET_REL
+    uint16_t      e_machine;    // EM_X86_64 = 62
+    uint32_t      e_version;    // ELF version
+    uint64_t      e_entry;      // Entry point virtual address
+    uint64_t      e_phoff;      // Program header table offset
+    uint64_t      e_shoff;      // Section header table offset
+    uint32_t      e_flags;      // Processor-specific flags
+    uint16_t      e_ehsize;     // ELF header size (64 bytes)
+    uint16_t      e_phentsize;  // Program header entry size
+    uint16_t      e_phnum;      // Number of program headers
+    uint16_t      e_shentsize;  // Section header entry size
+    uint16_t      e_shnum;      // Number of section headers
+    uint16_t      e_shstrndx;   // Section name string table index
+} Elf64_Ehdr;
+```
+
+The `e_ident` array holds the magic bytes (`\x7fELF`) at indices 0–3. Index 4 tells you whether the binary is 32-bit (`1`) or 64-bit (`2`). The rest of the fields are fixed-width integers from `stdint.h`, so the struct lays out identically in memory regardless of compiler.
+
+<Note>
+The field sizes assume a 64-bit ELF. On a 32-bit ELF the pointer-sized fields (`e_entry`, `e_phoff`, `e_shoff`) are `uint32_t`. For this project you only need to handle ELF64.
+</Note>
+
+---
+
+## Build the project
+
+<Steps>
+  <Step title="Create elf_parser.c and add the struct">
+    Create a new file `elf_parser.c`. Copy the `Elf64_Ehdr` struct definition and the `ELF_MAGIC` macro from the section above into it.
+  </Step>
+
+  <Step title="Open the binary and read the header">
+    Add `main` to open the file passed as an argument and read exactly `sizeof(Elf64_Ehdr)` bytes:
+
+    ```c
+    int main(int argc, char *argv[]) {
+        if (argc < 2) {
+            fprintf(stderr, "Usage: %s <elf-binary>\n", argv[0]);
+            return 1;
+        }
+
+        FILE *fp = fopen(argv[1], "rb");
+        if (!fp) {
+            perror("fopen");
+            return 1;
+        }
+
+        Elf64_Ehdr hdr;
+        fread(&hdr, sizeof(hdr), 1, fp);
+        fclose(fp);
+
+        // Verify magic
+        if (memcmp(hdr.e_ident, ELF_MAGIC, 4) != 0) {
+            fprintf(stderr, "Not an ELF file\n");
+            return 1;
+        }
+    ```
+
+    `fread` copies the raw bytes directly into the struct. Because the struct field sizes match the ELF spec exactly, the bytes land in the right fields automatically — this is the same trick disassemblers use.
+  </Step>
+
+  <Step title="Print the header fields">
+    After verifying the magic bytes, print each field:
+
+    ```c
+        printf("Magic:      %02x %02x %02x %02x\n",
+               hdr.e_ident[0], hdr.e_ident[1],
+               hdr.e_ident[2], hdr.e_ident[3]);
+        printf("Class:      %s\n",    hdr.e_ident[4] == 2 ? "ELF64" : "ELF32");
+        printf("Machine:    %s\n",    hdr.e_machine == 62 ? "x86-64" : "other");
+        printf("Entry:      0x%lx\n", hdr.e_entry);
+        printf("Sections:   %d\n",    hdr.e_shnum);
+        printf("Programs:   %d\n",    hdr.e_phnum);
+        return 0;
+    }
+    ```
+
+    `e_machine == 62` corresponds to `EM_X86_64` in the ELF spec. `e_entry` is printed as a hex address because it is a virtual memory address, not a decimal count.
+  </Step>
+
+  <Step title="Compile">
+    ```bash
+    gcc -Wall -Wextra -g elf_parser.c -o elf_parser
+    ```
+  </Step>
+
+  <Step title="Run against your own binary and compare with readelf">
+    ```bash
+    ./elf_parser ./elf_parser
+    ```
+
+    Then run the real tool on the same binary:
+
+    ```bash
+    readelf -h ./elf_parser
+    ```
+
+    Compare the `Entry point address`, `Number of section headers`, and `Number of program headers` fields. They must match.
+  </Step>
+</Steps>
+
+---
+
+## Full implementation
+
+```c
+#include <stdio.h>
+#include <stdint.h>
+#include <string.h>
+
+#define ELF_MAGIC "\x7fELF"
+
+typedef struct {
+    unsigned char e_ident[16];
+    uint16_t      e_type;
+    uint16_t      e_machine;
+    uint32_t      e_version;
+    uint64_t      e_entry;
+    uint64_t      e_phoff;
+    uint64_t      e_shoff;
+    uint32_t      e_flags;
+    uint16_t      e_ehsize;
+    uint16_t      e_phentsize;
+    uint16_t      e_phnum;
+    uint16_t      e_shentsize;
+    uint16_t      e_shnum;
+    uint16_t      e_shstrndx;
+} Elf64_Ehdr;
+
+int main(int argc, char *argv[]) {
+    if (argc < 2) { fprintf(stderr, "Usage: %s <elf-binary>\n", argv[0]); return 1; }
+
+    FILE *fp = fopen(argv[1], "rb");
+    if (!fp) { perror("fopen"); return 1; }
+
+    Elf64_Ehdr hdr;
+    fread(&hdr, sizeof(hdr), 1, fp);
+    fclose(fp);
+
+    if (memcmp(hdr.e_ident, ELF_MAGIC, 4) != 0) {
+        fprintf(stderr, "Not an ELF file\n");
+        return 1;
+    }
+
+    printf("Magic:      %02x %02x %02x %02x\n",
+           hdr.e_ident[0], hdr.e_ident[1], hdr.e_ident[2], hdr.e_ident[3]);
+    printf("Class:      %s\n",    hdr.e_ident[4] == 2 ? "ELF64" : "ELF32");
+    printf("Machine:    %s\n",    hdr.e_machine == 62 ? "x86-64" : "other");
+    printf("Entry:      0x%lx\n", hdr.e_entry);
+    printf("Sections:   %d\n",    hdr.e_shnum);
+    printf("Programs:   %d\n",    hdr.e_phnum);
+    return 0;
+}
+```
+
+---
+
+## Expected output vs readelf
+
+Running `./elf_parser ./elf_parser` should produce something like:
+
+```
+Magic:      7f 45 4c 46
+Class:      ELF64
+Machine:    x86-64
+Entry:      0x401060
+Sections:   31
+Programs:   13
+```
+
+Running `readelf -h ./elf_parser` shows the same values under `Entry point address`, `Number of section headers`, and `Number of program headers`.
+
+| Your field | readelf field | Notes |
+|------------|---------------|-------|
+| `Magic` | `Magic` | First 4 bytes: `7f 45 4c 46` = `\x7fELF` |
+| `Class` | `Class` | `e_ident[4]`: 1 = ELF32, 2 = ELF64 |
+| `Machine` | `Machine` | `e_machine`: 62 = x86-64 |
+| `Entry` | `Entry point address` | Virtual address where execution starts |
+| `Sections` | `Number of section headers` | How many `.text`, `.data`, etc. sections |
+| `Programs` | `Number of program headers` | Load segments (LOAD, DYNAMIC, etc.) |
+
+<Tip>
+Try running your parser on system binaries like `/bin/ls` or `/bin/bash`. The entry point address will differ but the format is identical — all ELF64 binaries on x86-64 share this same 64-byte header layout.
+</Tip>
+
+---
+
+## Reverse engineering connection
+
+This project mirrors what tools like `gdb`, `objdump`, and `readelf` do before they do anything else: locate the entry point and find the section headers. When you set a breakpoint at `main` in gdb, it is using the section headers found by parsing this exact struct to locate the symbol table.
+
+The `e_shstrndx` field you haven't used yet is the index of the section that holds section *names* — that is how the disassembler (Project 8) finds `.text` by name.

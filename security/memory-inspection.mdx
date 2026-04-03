@@ -1,0 +1,231 @@
+---
+title: "Memory Inspection"
+description: "Use xxd, od, and gdb to inspect raw memory — the foundation of binary analysis"
+---
+
+Every value in a running program is bytes. A `char` is one byte, an `int` is four, a pointer is eight on a 64-bit system. String literals, function pointers, stack frames — all bytes. The ability to read those bytes directly is the foundation of binary analysis.
+
+This page covers the tools that let you do that: `xxd` for hex dumps, `od` for octal/hex dumps, `/proc` for live process memory, and `gdb` for interactive inspection at runtime.
+
+## `xxd` — hex dump inspection
+
+`xxd` is the most commonly used hex dump tool. It prints file contents as hex bytes alongside their ASCII representation.
+
+Dump an entire binary:
+
+```bash
+xxd ./str
+```
+
+Output format: `offset: hex bytes   ASCII`
+
+```
+00000000: 7f45 4c46 0201 0100 0000 0000 0000 0000  .ELF............
+00000010: 0300 3e00 0100 0000 6010 4000 0000 0000  ..>.....`.@.....
+00000020: 4000 0000 0000 0000 d831 0000 0000 0000  @........1......
+```
+
+The first four bytes — `7f 45 4c 46` — are the ELF magic bytes (`\x7fELF`). Every compiled Linux binary starts with them.
+
+Limit output to the first 64 bytes:
+
+```bash
+xxd -l 64 ./str
+```
+
+**Spotting string literals:** String data lives in the printable ASCII range `0x20–0x7e`. When you scan a hex dump, runs of bytes in that range that spell out recognizable words are your string literals. In `str.c`, the string `"Njox"` ends up in the `.rodata` section:
+
+```bash
+xxd ./str | grep -A1 "4e6a 6f78"
+```
+
+`4e` = `N`, `6a` = `j`, `6f` = `o`, `78` = `x` — the same values from the character ASCII exercise in questions.md:
+
+```
+N -> 78 (0x4e)
+j -> 106 (0x6a)
+```
+
+## `od` — octal dump
+
+`od` is older than `xxd` and available on every Unix system. The default output is octal, which is rarely useful — override it to get hex bytes:
+
+```bash
+od -An -tx1 ./str | head -4
+```
+
+- `-An` — suppress the address column
+- `-tx1` — print each byte as two-digit hex
+
+Output:
+
+```
+ 7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
+ 03 00 3e 00 01 00 00 00 60 10 40 00 00 00 00 00
+```
+
+`od` is useful when `xxd` is not installed (minimal containers, old embedded systems) and in shell scripts where its output format is easier to parse with `awk`.
+
+## `/proc/<pid>/maps` — memory layout of a running process
+
+The Linux kernel exposes every running process's memory layout through `/proc`. Start a process in the background, then read its memory map:
+
+```bash
+./str &
+PID=$!
+cat /proc/$PID/maps
+```
+
+Example output:
+
+```
+55a3f2000000-55a3f2001000 r--p 00000000 fd:01 1234567  /home/user/str
+55a3f2001000-55a3f2002000 r-xp 00001000 fd:01 1234567  /home/user/str
+55a3f2002000-55a3f2003000 r--p 00002000 fd:01 1234567  /home/user/str
+55a3f2003000-55a3f2004000 r--p 00002000 fd:01 1234567  /home/user/str
+55a3f2004000-55a3f2005000 rw-p 00003000 fd:01 1234567  /home/user/str
+7f8c3d400000-7f8c3d428000 r--p 00000000 fd:01 ...      /lib/x86_64-linux-gnu/libc.so.6
+...
+7ffe1a000000-7ffe1a021000 rw-p 00000000 00:00 0        [stack]
+7ffe1a100000-7ffe1a104000 r--p 00000000 00:00 0        [vvar]
+7ffe1a104000-7ffe1a106000 r-xp 00000000 00:00 0        [vdso]
+```
+
+Each line is one memory region. The permissions column (`r--p`, `r-xp`, `rw-p`) tells you:
+- `r` — readable
+- `w` — writable
+- `x` — executable (only the `.text` segment)
+- `p` — private (copy-on-write)
+
+The `[stack]` region is where your local variables and function call frames live. The `r-xp` region mapped from your binary is the `.text` section — executable code.
+
+The Simple Memory Scanner project (project 6) reads `/proc/<pid>/maps` to find the stack region, then reads `/proc/<pid>/mem` to search for a specific value in the running process's memory — the same technique used by tools like `scanmem` and GameConqueror.
+
+## `/proc/<pid>/mem` — raw process memory
+
+Once you know the address range from `/proc/<pid>/maps`, you can read raw bytes from a running process:
+
+```bash
+# Read 32 bytes from the stack region of process PID
+dd if=/proc/$PID/mem bs=1 skip=$((0x7ffe1a020000)) count=32 2>/dev/null | xxd
+```
+
+This is how memory scanners work: map the regions, read the bytes, search for a target value, then narrow it down as the value changes.
+
+## `gdb` — interactive memory inspection
+
+`gdb` gives you full runtime memory access. Compile with debug symbols first:
+
+```bash
+gcc -g -O0 str.c -o str
+gdb ./str
+```
+
+Inside `gdb`:
+
+**Examine 16 bytes in hex starting at a variable's address:**
+
+```
+(gdb) break main
+(gdb) run
+(gdb) x/16xb &destinaton
+0x7fffffffde2e: 0x00 0x00 0x4e 0x6a 0x6f 0x78 0x00 0x00
+0x7fffffffde36: 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00
+```
+
+After `strcpy` runs, you'll see `4e 6a 6f 78` — the bytes of `"Njox"` — starting at `destinaton[0]` and spilling past `destinaton[1]` into adjacent stack memory.
+
+**Examine memory as a string:**
+
+```
+(gdb) x/s &source
+0x7fffffffde33: "Njox"
+```
+
+**View all register values:**
+
+```
+(gdb) info registers
+rax            0x0                 0
+rbx            0x0                 0
+rcx            0x7ffff7af1f33      140737348902707
+rdx            0x0                 0
+rsi            0x7fffffffde33      140737488346675
+rdi            0x7fffffffde2e      140737488346670
+rsp            0x7fffffffde20      0x7fffffffde20
+rbp            0x7fffffffde40      0x7fffffffde40
+rip            0x555555555193      0x555555555193 <main+42>
+...
+```
+
+`rsp` is the stack pointer, `rbp` is the base pointer, `rip` is the instruction pointer (current execution address).
+
+## Inspecting a compiled binary: a walkthrough
+
+<Steps>
+  <Step title="Compile with debug symbols">
+    ```bash
+    gcc -g -O0 str.c -o str
+    ```
+    The `-g` flag embeds DWARF debug info. The binary is "not stripped" — symbol names and line numbers are preserved.
+  </Step>
+  <Step title="Run strings to find string literals">
+    ```bash
+    strings ./str
+    ```
+    Look for `Njox`, `Source string: %s`, `Destination string: %s` in the output. These are the string literals from `str.c`, stored in the `.rodata` section of the binary.
+  </Step>
+  <Step title="Hex dump the binary">
+    ```bash
+    xxd ./str | grep -C2 "4e6a"
+    ```
+    Find the hex sequence `4e 6a 6f 78` (`Njox`) in the dump. Note the file offset. You can cross-reference this offset with `readelf -S ./str` to confirm it falls in `.rodata`.
+  </Step>
+  <Step title="Load in gdb and set a breakpoint">
+    ```bash
+    gdb ./str
+    (gdb) break main
+    (gdb) run
+    ```
+    Execution stops at the first instruction of `main`.
+  </Step>
+  <Step title="Step to after strcpy and inspect memory">
+    ```bash
+    (gdb) next
+    (gdb) next
+    (gdb) x/8xb &destinaton
+    ```
+    After `strcpy` executes, examine `destinaton`. You'll see 5 bytes written into a 2-byte buffer — the overflow visible at the byte level.
+  </Step>
+  <Step title="Check the stack canary (if present)">
+    ```bash
+    (gdb) x/32xb $rsp
+    ```
+    Examine bytes at the stack pointer. With `-fstack-protector`, you'll see the canary value (a random 8-byte value ending in `\x00`) between the local variables and the saved return address.
+  </Step>
+</Steps>
+
+## Finding strings in a binary
+
+The `strings` command extracts all printable ASCII sequences of 4 or more consecutive characters from a file:
+
+```bash
+strings ./str
+```
+
+Typical output from `str`:
+
+```
+/lib64/ld-linux-x86-64.so.2
+libc.so.6
+strcpy
+printf
+__libc_start_main
+Source string: %s
+Destination string: %s
+Size of destination: %zu
+Njox
+GCC: (Debian 12.2.0-14) 12.2.0
+```
+
+This single command reveals: the dynamic linker path, linked libraries, imported functions (`strcpy`, `printf`), format strings, and the hardcoded string `"Njox"`. In a binary you didn't write, `strings` is often the first tool you run — it gives you a map of what the program does before you disassemble a single instruction.

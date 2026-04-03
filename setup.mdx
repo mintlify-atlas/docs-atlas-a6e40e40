@@ -1,0 +1,144 @@
+---
+title: "Environment setup"
+description: "Install GCC, set up your development environment, and compile your first C program"
+---
+
+Before you write a single line of C, you need three things: a C compiler (GCC), a text editor, and a terminal. Linux or macOS are strongly preferred for this track — most reverse engineering tools (`gdb`, `objdump`, `readelf`, `ltrace`, `strace`) are native to Unix systems. Windows users should use WSL2.
+
+## What you need
+
+- **GCC** — the GNU C compiler
+- **A text editor** — VS Code, Neovim, or any editor with C syntax highlighting
+- **A terminal** — bash or zsh on Linux/macOS; WSL2 terminal on Windows
+
+## Installing GCC
+
+<CodeGroup>
+
+```bash Ubuntu / Debian
+sudo apt update
+sudo apt install gcc build-essential
+```
+
+```bash macOS (Homebrew)
+brew install gcc
+```
+
+```bash Windows (WSL2)
+# First install WSL2, then inside your WSL terminal:
+sudo apt update
+sudo apt install gcc build-essential
+```
+
+</CodeGroup>
+
+Verify the installation:
+
+```bash
+gcc --version
+```
+
+You should see output like `gcc (Ubuntu 13.x.x) 13.x.x`.
+
+## Setup steps
+
+<Steps>
+  <Step title="Create your project directory">
+    ```bash
+    mkdir -p ~/c-track/day1
+    cd ~/c-track/day1
+    ```
+  </Step>
+
+  <Step title="Write your first C program">
+    Create `main.c` with the following code — this is the exact program from Day 1 of the curriculum:
+
+    ```c main.c
+    #include <stdio.h>
+
+    int main()
+    {
+      printf("Hello world \n");
+
+      return 0;
+    }
+    ```
+  </Step>
+
+  <Step title="Compile with GCC">
+    ```bash
+    gcc -Wall -Wextra -g main.c -o main
+    ```
+
+    This produces a binary called `main` in your current directory.
+  </Step>
+
+  <Step title="Run your program">
+    ```bash
+    ./main
+    ```
+
+    Output:
+    ```
+    Hello world
+    ```
+  </Step>
+
+  <Step title="Inspect the binary">
+    Run the `file` command to see what GCC produced:
+
+    ```bash
+    file main
+    ```
+
+    Output:
+    ```
+    main: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked...
+    ```
+
+    <Note>
+      This is an **ELF binary** (Executable and Linkable Format) — the native executable format on Linux. Every binary you build in this track is an ELF file. By Day 7, you'll be able to parse this header by hand in C code.
+    </Note>
+  </Step>
+
+  <Step title="Set up your Makefile">
+    Create a `Makefile` in the same directory. This is the exact Makefile used in `day1/`:
+
+    ```makefile Makefile
+    # variables
+    CFLAGS = -Wall -Wextra -g
+    CC = gcc
+
+    main: main.c
+    	$(CC) $(CFLAGS) main.c -o main
+
+    clean:
+    	rm -rf main a.out main.o
+    ```
+
+    Now you can build and clean with:
+
+    ```bash
+    make        # compile
+    make clean  # remove build artifacts
+    ```
+  </Step>
+</Steps>
+
+## GCC flag reference
+
+Every build in this curriculum uses `gcc -Wall -Wextra -g`. Here is what each flag does:
+
+| Flag | Purpose |
+|------|---------|
+| `-Wall` | Enables all standard compiler warnings. Catches uninitialized variables, implicit function declarations, and other common mistakes. |
+| `-Wextra` | Enables additional warnings beyond `-Wall`, including unused parameters and missing field initializers. |
+| `-g` | Embeds debug symbols into the binary. Required for `gdb` to show source lines, variable names, and stack frames. |
+
+<Tip>
+  Never remove `-g` during this curriculum. Debug symbols are what make reverse engineering your own programs with `gdb` and `objdump` readable.
+</Tip>
+
+<Warning>
+  If you omit `-Wall -Wextra`, GCC will silently compile code with subtle bugs. Treat all warnings as errors — fix them before moving on.
+</Warning>
